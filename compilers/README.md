@@ -7,6 +7,7 @@ Ejecutá el script de tu sistema anfitrión con una arquitectura. Los scripts en
 | Android | `{Unix,Windows}/Android` | `arm64`, `arm`, `x64` | APK firmado |
 | macOS (desde Mac) | `Unix/macOS` | `arm64`, `x64`, `universal` | DMG con la app |
 | Windows (desde Windows) | `Windows/Windows` | `arm64`, `x64` | Instalador EXE |
+| Windows (desde macOS con Parallels) | `Unix/Windows` | `arm64`, `x64`, `universal` | Instaladores EXE por arquitectura |
 | Debian | `{Unix,Windows}/Linux/Debian` | `arm64`, `x64` | Paquete DEB |
 | CentOS, Arch | `{Unix,Windows}/Linux/{CentOS,Arch}` | `arm64`, `x64` | TAR.GZ con el bundle |
 
@@ -49,7 +50,28 @@ Instalá Dart y agregalo al PATH o definí `ARCADE_DART`. Para compilar localmen
 - **macOS.** Ejecutá el script en un Mac con Xcode. Abrí el DMG, arrastrá ARCAde a Aplicaciones. Para distribuirlo fuera del equipo de desarrollo, firmá ARCAde y su asistente integrado con Developer ID y notarizá la imagen. [Distribución de software para macOS](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution)
 - **Android.** Se usa el Android SDK y un JDK compatibles con el anfitrión. `keytool` debe estar disponible vía `JAVA_HOME` o PATH.
 
-Si intentás compilar Windows o macOS desde otro sistema, el script indica qué equipo necesitás.
+### Windows desde macOS con Parallels
+
+`setup.sh` instala Parallels Desktop mediante Homebrew si falta. Una vez habilitada la licencia de Parallels, el script puede crear la VM desde una plantilla registrada con Windows instalado. Consultá los nombres de las plantillas con `prlctl list -t`. Para aprovisionar desde la plantilla, ejecutá desde la raíz del repo:
+
+```sh
+export ARCADE_WINDOWS_TEMPLATE='Windows 11 ARM64'
+./compilers/Unix/Windows/setup.sh
+./compilers/Unix/Windows/build.sh arm64
+```
+
+Los scripts buscan primero la VM `ARCAde Windows` y después `Windows 11`. Si el setup crea una VM desde una plantilla, usa el nombre `ARCAde Windows`. Podés elegir otra VM con `ARCADE_WINDOWS_VM`. La carpeta compartida predeterminada es `dist/.windows-vm/` dentro del repo y se puede cambiar con `ARCADE_WINDOWS_SHARE`. Con la carpeta administrada por el setup, el script desactiva el reflejo del perfil y las carpetas predefinidas de macOS en la VM. Para usar una carpeta compartida ya configurada, indicá su ruta en Windows con `ARCADE_WINDOWS_GUEST_SHARE`.
+
+`setup.sh` configura la carpeta compartida, solicita Parallels Tools si hace falta y ejecuta el setup de Flutter, Visual Studio e Inno Setup. Para ejecutarlo sin intervención, la plantilla tiene que estar preparada con Parallels Tools y una sesión de Windows disponible para el usuario de compilación con permisos de administrador. Windows puede pedir una confirmación o un reinicio durante la instalación de dependencias. Si se interrumpe, volvé a ejecutar `setup.sh`.
+
+`build.sh` exporta el commit `HEAD`. Hacé commit de los cambios que quieras incluir. En una VM Windows ARM64 podés preparar y compilar los dos instaladores con:
+
+```sh
+./compilers/Unix/Windows/setup.sh universal
+./compilers/Unix/Windows/build.sh universal
+```
+
+Si ya preparaste ARM64, alcanza con ejecutar `setup.sh x64` para agregar el SDK y el toolchain x64. Apagá la VM antes de volver a correr el setup si Parallels requiere que esté detenida. En Windows ARM64, Flutter x64 usa un SDK separado y ejecuta Dart bajo emulación. `build.sh universal` genera dos archivos EXE a partir del mismo commit. Los instaladores quedan en `dist/Windows/` en la Mac y en `%LOCALAPPDATA%\ARCAdeBuild\dist\Windows` dentro de la VM.
 
 ## Desinstalar en macOS
 

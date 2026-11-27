@@ -4,13 +4,19 @@
 [CmdletBinding()]
 param(
     [string]$FlutterDirectory = (Join-Path $env:LOCALAPPDATA 'ARCAdeDev\flutter'),
-    [string]$OAuthConfig
+    [string]$OAuthConfig,
+    [ValidateSet('arm64', 'x64')]
+    [string]$TargetArchitecture
 )
 
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $flutterVersion = '3.50.1'
-$architecture = $env:PROCESSOR_ARCHITECTURE
+$architecture = switch ($TargetArchitecture) {
+    'arm64' { 'ARM64' }
+    'x64' { 'AMD64' }
+    default { $env:PROCESSOR_ARCHITECTURE }
+}
 switch ($architecture) {
     'ARM64' { $target = 'arm64'; $cppToolset = 'Microsoft.VisualStudio.Component.VC.Tools.ARM64'; $atl = 'Microsoft.VisualStudio.Component.VC.ATL.ARM64' }
     'AMD64' { $target = 'x64'; $cppToolset = 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64'; $atl = 'Microsoft.VisualStudio.Component.VC.ATLMFC' }
@@ -134,11 +140,12 @@ if (!(Test-Path -LiteralPath $flutter -PathType Leaf)) {
 }
 
 $env:Path = "$flutterBin;$env:Path"
+if ($TargetArchitecture) { $env:FLUTTER_HOST_ARCH = $TargetArchitecture }
 Invoke-Checked -Program $flutter -Arguments @('precache', '--windows')
 Invoke-Checked -Program $flutter -Arguments @('doctor', '-v')
 
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-if (($userPath -split ';') -notcontains $flutterBin) {
+if ($architecture -eq $env:PROCESSOR_ARCHITECTURE -and ($userPath -split ';') -notcontains $flutterBin) {
     $newPath = (@($flutterBin, $userPath) | Where-Object { $_ }) -join ';'
     [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
 }
