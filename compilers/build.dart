@@ -151,7 +151,6 @@ Future<void> compile(
             !matchesLinuxDistribution(distro))) {
       final artifact = await compileLinuxContainer(
         compilers,
-        app,
         distro,
         arch,
         releaseVersion,
@@ -208,6 +207,14 @@ Future<void> compile(
             .copy(artifact);
       case 'Linux':
         final bundle = path(app, 'build/linux/$arch/release/bundle');
+        final oauth = File(
+          path(bundle, 'data/flutter_assets/config/google-oauth-desktop.json'),
+        );
+        if (!oauth.existsSync() || oauth.lengthSync() == 0) {
+          throw const FormatException(
+            'El bundle de Linux quedó sin el asset OAuth de Google.',
+          );
+        }
         if (distro == 'Debian') {
           await run('sh', [
             path(compilers.path, 'package-debian.sh'),
@@ -377,7 +384,6 @@ bool matchesLinuxDistribution(String requested) {
 
 Future<File> compileLinuxContainer(
   Directory compilers,
-  String app,
   String distro,
   String arch,
   String version,
@@ -393,7 +399,6 @@ Future<File> compileLinuxContainer(
     _ => throw FormatException('Distribución Linux desconocida: $distro.'),
   };
   final docker = Platform.environment['ARCADE_DOCKER'] ?? 'docker';
-  final oauth = File(path(app, 'config/google-oauth-desktop.json'));
   stdout.writeln('Compilando $distro $arch mediante Docker ($platform).');
   await run(docker, [
     'buildx',
@@ -413,10 +418,6 @@ Future<File> compileLinuxContainer(
     if (Platform.environment['ARCADE_FLUTTER_VERSION'] case final version?) ...[
       '--build-arg',
       'ARCADE_FLUTTER_VERSION=$version',
-    ],
-    if (oauth.existsSync()) ...[
-      '--secret',
-      'id=google_oauth,src=${oauth.path}',
     ],
     '--output',
     'type=local,dest=${staging.path}',

@@ -20,7 +20,6 @@
 !compilers/debian/arcade-*.png
 !compilers/debian/local-data.sh
 !compilers/debian/prerm
-apps/arcade/config/google-oauth-desktop.json
 **/.dart_tool
 **/build
 **/ephemeral

@@ -1277,10 +1277,9 @@ final class GoogleWorkspace
     _exportRecords = null;
     _certificateAccess = null;
     try {
-      session = await _load();
-
       _oauth = null;
       final oauth = _oauth = await _readOauth();
+      session = await _load();
       if (session == null) {
         return const WorkspaceConnection(ConnectionStatus.unlinked);
       }
@@ -1495,10 +1494,17 @@ final class GoogleWorkspace
   }
 
   Future<_Session?> _load() async {
-    final raw = await _secure.read(key: _sessionKey);
-    return raw == null
-        ? null
-        : _Session.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    try {
+      final raw = await _secure.read(key: _sessionKey);
+      return raw == null
+          ? null
+          : _Session.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } on PlatformException catch (error) {
+      trace?.call(
+        'Google Drive: falló la lectura del almacén seguro (${error.code}).',
+      );
+      rethrow;
+    }
   }
 
   Future<void> _save(_Session session) async {

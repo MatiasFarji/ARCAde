@@ -47,10 +47,15 @@ RUN if [ "$ARCADE_LINUX_DISTRO" = Debian ]; then \
       done; \
     fi
 WORKDIR /source/apps/arcade
-RUN --mount=type=secret,id=google_oauth,target=/source/apps/arcade/config/google-oauth-desktop.json \
-    flutter build linux --release --target-platform="linux-$ARCADE_LINUX_ARCH"
-RUN mkdir /artifacts && \
-    bundle="build/linux/$ARCADE_LINUX_ARCH/release/bundle" && \
+RUN test -s config/google-oauth-desktop.json || \
+    { printf '%s\n' 'Falta config/google-oauth-desktop.json en el contexto Docker.' >&2; exit 1; }
+RUN flutter build linux --release --target-platform="linux-$ARCADE_LINUX_ARCH"
+RUN set -eu; \
+    bundle="build/linux/$ARCADE_LINUX_ARCH/release/bundle"; \
+    if [ ! -s "$bundle/data/flutter_assets/config/google-oauth-desktop.json" ]; then \
+      printf '%s\n' 'El bundle de Linux quedó sin el asset OAuth de Google.' >&2; exit 1; \
+    fi; \
+    mkdir /artifacts; \
     if [ "$ARCADE_LINUX_DISTRO" = Debian ]; then \
       sh /source/compilers/package-debian.sh "$bundle" /artifacts/bundle.deb \
         "$ARCADE_APP_VERSION" "$ARCADE_LINUX_ARCH"; \

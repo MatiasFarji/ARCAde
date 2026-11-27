@@ -80,6 +80,19 @@ void main() {
       (_) async => throw const SocketException('offline'),
     );
     addTearDown(client.close);
+    final trace = <String>[];
+    final unreadable = GoogleWorkspace(
+      client,
+      const _UnreadableSecureStorage(),
+      certificateCrypto: const AndroidCertificateCrypto(),
+      trace: trace.add,
+    );
+    final blocked = await unreadable.restore();
+    expect(blocked.status, ConnectionStatus.blocked);
+    expect(blocked.message, contains('configuración local segura'));
+    expect(unreadable.isConfigured, isTrue);
+    expect(trace, contains(contains('KeyringLocked')));
+
     FlutterSecureStorage.setMockInitialValues(secure);
     final locked = GoogleWorkspace(
       client,
@@ -286,4 +299,22 @@ void main() {
     final pdf = await reopened.invoicePdf(IssuedInvoiceRow(invoice).invoice);
     expect(ascii.decode(pdf.take(5).toList()), '%PDF-');
   });
+}
+
+
+final class _UnreadableSecureStorage extends FlutterSecureStorage {
+  const _UnreadableSecureStorage();
+
+  @override
+  Future<String?> read({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    throw PlatformException(code: 'KeyringLocked');
+  }
 }
