@@ -1,0 +1,462 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:arcade/storage/csv_schema.dart';
+import 'package:arcade/storage/catalog_sync.dart';
+import 'package:arcade/email_templates.dart';
+import 'package:arcade/storage/csv_workspace.dart';
+import 'package:arcade/workspace.dart';
+import 'package:billing_domain/billing_domain.dart';
+import 'package:csv/csv.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+void main() {
+  test('persists UUID group membership across restarts', () async {
+    final root = await Directory.systemTemp.createTemp('arcade-catalog-v4-');
+    addTearDown(() => root.delete(recursive: true));
+    final workspace = CsvWorkspace(root);
+    await workspace.initialize();
+    await workspace.addClientGroup(['Grupo local']);
+    await workspace.addClient(
+      const Client(
+        id: '20100000017',
+        taxId: '20100000017',
+        name: 'Cliente',
+        group: ['Grupo local'],
+      ),
+    );
+    expect((await workspace.clients()).single.group, ['Grupo local']);
+    expect((await workspace.clientGroupNames()).values, ['Grupo local']);
+    await workspace.addProduct('Producto', Money.tryParse('12')!, null);
+    final previous = (await workspace.products()).single;
+    await workspace.addProductGroup('Insumos');
+    final productGroup = (await workspace.productGroups()).entries.single;
+    expect(productGroup.value, 'Insumos');
+    await workspace.updateProduct(
+      Product(
+        id: previous.id,
+        description: previous.description,
+        unitPrice: previous.unitPrice,
+        groupId: productGroup.key,
+      ),
+    );
+    final reopened = CsvWorkspace(root);
+    await reopened.initialize();
+    final product = (await reopened.products()).single;
+    expect(product.id, previous.id);
+    expect(product.groupId, productGroup.key);
+    expect(product.groupName, 'Insumos');
+  });
+
+  test(
+    'stores template aliases and keeps the edited default protected',
+    () async {
+      final root = await Directory.systemTemp.createTemp('arcade-templates-');
+      addTearDown(() => root.delete(recursive: true));
+      final workspace = CsvWorkspace(root);
+      await workspace.initialize();
+      const preferred = (
+        id: defaultEmailTemplateId,
+        kind: TemplateKind.email,
+        label: 'Aviso principal',
+        subject: 'Hola {{nombre}}',
+        body: 'Para {{apellido}}',
+      );
+      await workspace.saveTemplate(preferred);
+      const other = (
+        id: '',
+        kind: TemplateKind.email,
+        label: 'Recordatorio',
+        subject: 'Recordatorio',
+        body: 'Hola {{nombre}} {{apellido}}',
+      );
+      await workspace.saveTemplate(other);
+      final stored = templatesForKind(
+        TemplateKind.email,
+        'en',
+        await workspace.templates(),
+      );
+      expect(stored.first, preferred);
+      expect(stored.last.id, matches(r'^[0-9a-f-]{14}7[0-9a-f-]+$'));
+      await expectLater(
+        workspace.saveTemplate(other),
+        throwsA(isA<WorkspaceFailure>()),
+      );
+      await expectLater(
+        workspace.deleteTemplate(defaultEmailTemplateId),
+        throwsA(isA<WorkspaceFailure>()),
+      );
+      await workspace.deleteTemplate(stored.last.id);
+      expect(await workspace.templates(), [preferred]);
+      final pending = await workspace.catalogSyncSnapshot('templates');
+      expect(pending.changes[defaultEmailTemplateId]?[1], 'Aviso principal');
+      expect(pending.changes.containsKey(stored.last.id), isTrue);
+      expect(pending.changes[stored.last.id], isNull);
+    },
+  );
+
+  test(
+    'uses the captured SKU or the linked catalog SKU for the PDF code',
+    () async {
+      final root = await Directory.systemTemp.createTemp('arcade-line-code-');
+      addTearDown(() => root.delete(recursive: true));
+      final workspace = CsvWorkspace(root);
+      await workspace.initialize();
+      await workspace.addProduct(
+        'Con código',
+        Money.tryParse('35')!,
+        'SKU-CAT',
+      );
+      final product = (await workspace.products()).single;
+      final fields = [
+        'item',
+        'invoice',
+        'Con código',
+        '1.000',
+        '35.00',
+        '35.00',
+      ];
+      expect(
+        await workspace.invoiceLineCodes([
+          [...fields, '${product.id}', ' SKU-GUARDADO '],
+          [...fields, '${product.id}', ''],
+          [...fields, '', ''],
+          [...fields, 'missing-product', ''],
+        ]),
+        ['SKU-GUARDADO', 'SKU-CAT', '', ''],
+      );
+    },
+  );
+
+  test('catalog merge preserves edits made while Drive was syncing', () async {
+    final root = await Directory.systemTemp.createTemp('arcade-catalog-');
+    addTearDown(() => root.delete(recursive: true));
+    final workspace = CsvWorkspace(root);
+    await workspace.initialize();
+    await workspace.addProduct('Primera versión', Money.tryParse('10')!, 'P-1');
+    final product = (await workspace.products()).single;
+    final sent = await workspace.catalogSyncSnapshot('products');
+    await workspace.updateProduct(
+      Product(
+        id: product.id,
+        description: 'Segunda versión',
+        unitPrice: product.unitPrice,
+        sku: product.sku,
+      ),
+    );
+    await workspace.mergeCatalog('products', [
+      sent.changes['${product.id}']!,
+    ], sent.operations);
+    final pending = await workspace.catalogSyncSnapshot('products');
+    expect(pending.operations, hasLength(1));
+    expect((await workspace.products()).single.description, 'Segunda versión');
+    await workspace.deleteProduct(product.id);
+    expect((await workspace.catalogSyncSnapshot('products')).changes, {
+      '${product.id}': null,
+    });
+  });
+
+  test(
+    'persists conflicts and uses the reviewed Drive copy as the next baseline',
+    () async {
+      final root = await Directory.systemTemp.createTemp('arcade-conflicts-');
+      addTearDown(() => root.delete(recursive: true));
+      final workspace = CsvWorkspace(root);
+      await workspace.initialize();
+      const id = '20100000017';
+      final original = [id, 'Original', id, '', '', '', ''];
+      await workspace.mergeCatalog('clients', [original], {});
+      await workspace.updateClient(
+        const Client(id: id, name: 'Local', taxId: id),
+      );
+      final sent = await workspace.catalogSyncSnapshot('clients');
+      final local = sent.mutations[id]!.row!;
+      expect(sent.mutations[id]!.base, catalogChecksum('clients', original));
+      final remote = [...original]..[4] = 'drive@example.com';
+      final conflict = CatalogConflict(
+        table: 'clients',
+        local: local,
+        localDeleted: false,
+        remote: [remote],
+        base: catalogChecksum('clients', remote),
+        modifiedAt: const [],
+      );
+      await workspace.mergeCatalog(
+        'clients',
+        [],
+        {},
+        result: (rows: [], accepted: {}, conflicts: [conflict]),
+      );
+
+      final reopened = CsvWorkspace(root);
+      final saved = (await reopened.catalogConflicts()).single;
+      expect(saved.remote.single, remote);
+      final combined = [...saved.local]..[4] = saved.remote.single[4];
+      await reopened.resolveCatalogConflict(saved, combined);
+      expect(await reopened.catalogConflicts(), isEmpty);
+      final pending = (await reopened.catalogSyncSnapshot('clients'))
+          .mutations[id]!;
+      expect(pending.row, combined);
+      expect(pending.base, conflict.base);
+      expect(pending.insert, isFalse);
+    },
+  );
+
+  test('persists contact edits and three group levels without losing the draft on deletion', () async {
+    final root = await Directory.systemTemp.createTemp('arcade-clients-');
+    addTearDown(() => root.delete(recursive: true));
+    final workspace = CsvWorkspace(root);
+    await workspace.initialize();
+    const path = ['Argentina', 'Buenos Aires', 'Comercios'];
+    for (var depth = 1; depth <= path.length; depth++) {
+      await workspace.addClientGroup(path.take(depth).toList());
+    }
+    await expectLater(
+      workspace.addClientGroup([...path, 'Otro nivel']),
+      throwsA(isA<WorkspaceFailure>()),
+    );
+    const id = '20100000017';
+    await workspace.addClient(
+      const Client(
+        id: id,
+        name: 'Cliente original',
+        taxId: id,
+        email: 'primero@example.com',
+        group: path,
+      ),
+    );
+    await workspace.save(
+      InvoiceDraft(
+        client: (await workspace.clients()).single,
+        description: 'Servicio',
+        quantity: Quantity.tryParse('1')!,
+        unitPrice: Money.tryParse('10')!,
+      ),
+    );
+    await workspace.updateClient(
+      const Client(
+        id: id,
+        name: 'Cliente actualizado',
+        taxId: id,
+        mobile: '+54 9 11 1234 5678',
+        group: ['Argentina'],
+      ),
+    );
+
+    final reopened = CsvWorkspace(root);
+    final updated = (await reopened.clients()).single;
+    expect(updated.name, 'Cliente actualizado');
+    expect(updated.email, isNull);
+    expect(updated.mobile, '+54 9 11 1234 5678');
+    expect(updated.group, ['Argentina']);
+    expect((await reopened.clientGroups()).last, path);
+    await reopened.deleteClient(id);
+    final draft = (await reopened.list()).single;
+    expect(draft.client.name, 'Cliente original');
+    await reopened.replace(draft, draft);
+    expect(await reopened.clients(), isEmpty);
+    expect(await reopened.clientGroups(), hasLength(3));
+  });
+
+  test(
+    'clears the local CSVs, earlier snapshots and the downloaded invoice index',
+    () async {
+      final root = await Directory.systemTemp.createTemp('arcade-reset-');
+      addTearDown(() => root.delete(recursive: true));
+      final workspace = CsvWorkspace(root);
+      await workspace.initialize();
+      await workspace.addClient(
+        const Client(id: 'one', name: 'Cliente', taxId: '20100000017'),
+      );
+      final index = await File(p.join(root.path, 'issued_invoices.csv'))
+          .writeAsString('old index');
+
+      await workspace.clearCsvFiles();
+      expect(await index.exists(), isFalse);
+      expect(await workspace.clients(), isEmpty);
+      expect(await workspace.list(), isEmpty);
+      expect(await workspace.products(), isEmpty);
+      expect(await workspace.pendingCount(), 0);
+      final snapshots = await root
+          .list()
+          .where((entry) => entry is Directory)
+          .toList();
+      expect(snapshots, hasLength(1));
+    },
+  );
+
+  test(
+    'initializes catalogs and persists drafts and pending changes together',
+    () async {
+      final root = await Directory.systemTemp.createTemp('arcade-csv-');
+      addTearDown(() => root.delete(recursive: true));
+      final workspace = CsvWorkspace(root);
+      await workspace.initialize();
+
+      final initial = Directory(p.join(root.path, 'snapshot_000000000001'));
+      for (final entry in {
+        ...tableHeaders,
+        'pending_changes': pendingHeader,
+      }.entries) {
+        if (catalogTables.contains(entry.key)) {
+          expect(
+            await File(p.join(initial.path, '${entry.key}.json'))
+                .readAsString(),
+            '[]',
+          );
+          continue;
+        }
+        final text = await File(p.join(initial.path, '${entry.key}.csv'))
+            .readAsString();
+        expect(csv.decode(text), [entry.value]);
+      }
+
+      await Future.wait([
+        workspace.addClient(
+          const Client(id: '1', name: 'Fábrica, SA', taxId: '20100000017'),
+        ),
+        workspace.addClient(
+          const Client(id: '2', name: 'Taller "Sur"', taxId: '20100000025'),
+        ),
+      ]);
+      final clients = await workspace.clients();
+      await workspace.save(
+        InvoiceDraft(
+          client: clients.first,
+          description: 'Trabajo con coma, acento y "comillas"',
+          quantity: Quantity.tryParse('1,5')!,
+          unitPrice: Money.tryParse('12,35')!,
+        ),
+      );
+      // A process may have stopped before publishing a staging directory.
+      await Directory(p.join(root.path, '.staging_interrupted')).create();
+      final reopened = CsvWorkspace(root);
+      await reopened.initialize();
+      expect((await reopened.clients()).map((client) => client.name), [
+        'Fábrica, SA',
+        'Taller "Sur"',
+      ]);
+      final draft = (await reopened.list()).single;
+      expect(draft.description, 'Trabajo con coma, acento y "comillas"');
+      expect(draft.subtotal.display, r'$ 18,53');
+      expect(await reopened.pendingCount(), 5);
+
+      final pending = csv
+          .decode(
+            await File(
+              p.join(root.path, 'snapshot_000000000004', 'pending_changes.csv'),
+            ).readAsString(),
+          )
+          .skip(1)
+          .toList();
+      expect(pending.map((row) => row[0]).toSet().length, 5);
+      expect(pending.map((row) => row[1]).toSet().length, 1);
+      expect(pending.map((row) => row[8]), everyElement('pending'));
+      expect(
+        (jsonDecode(pending.last[6] as String) as Map)['subtotal'],
+        '18.53',
+      );
+      await reopened.save(
+        InvoiceDraft.withItems(
+          client: clients.first,
+          items: draft.items,
+          creditNoteFor: (documentType: 11, pointOfSale: 6, number: 42),
+        ),
+      );
+      final credit = (await CsvWorkspace(root).list()).first;
+      expect(credit.creditNoteFor, (
+        documentType: 11,
+        pointOfSale: 6,
+        number: 42,
+      ));
+    },
+  );
+
+  test('persists multiple items and changes catalog prices without rewriting drafts', () async {
+    final root = await Directory.systemTemp.createTemp('arcade-csv-');
+    addTearDown(() => root.delete(recursive: true));
+    final workspace = CsvWorkspace(root);
+    await workspace.initialize();
+    const client = Client(
+      id: '20100000017',
+      name: 'Cliente simulado',
+      taxId: '20100000017',
+      address: 'Calle de Prueba 1',
+    );
+    InvoiceItem item(String price, {String? sku, String? productId}) =>
+        InvoiceItem(
+          description: 'Servicio',
+          quantity: Quantity.tryParse('2')!,
+          unitPrice: Money.tryParse(price)!,
+          sku: sku,
+          productId: productId,
+        );
+    await workspace.save(
+      InvoiceDraft.withItems(
+        client: client,
+        templateId: 'estandar',
+        templateVersion: '2',
+        items: [
+          item('100', sku: 'SERV'),
+          item('50'),
+        ],
+      ),
+    );
+    final products = await workspace.products();
+    expect(products.map((p) => p.id).toSet(), hasLength(2));
+
+    await workspace.save(
+      InvoiceDraft.withItems(
+        client: client,
+        items: [
+          item('120', sku: 'serv'),
+          item('60', productId: products.last.id),
+        ],
+      ),
+    );
+    expect((await workspace.clients()).single.taxId, client.taxId);
+    expect((await workspace.products()).map((p) => p.unitPrice.display), [
+      r'$ 120,00',
+      r'$ 60,00',
+    ]);
+    final drafts = await workspace.list();
+    expect(drafts.first.subtotal.display, r'$ 360,00');
+    expect(drafts.last.templateId, 'estandar');
+    expect(drafts.last.templateVersion, '2');
+    expect(drafts.last.subtotal.display, r'$ 300,00');
+    expect(
+      drafts.last.items.map((item) => item.productId),
+      products.map((product) => product.id),
+    );
+  });
+
+  test('rejects a legacy snapshot without overwriting it', () async {
+    final root = await Directory.systemTemp.createTemp('arcade-csv-');
+    addTearDown(() => root.delete(recursive: true));
+    final snapshot = await Directory(p.join(root.path, 'snapshot_000000000001'))
+        .create();
+    final metadata = File(p.join(snapshot.path, 'metadata.json'));
+    final old = jsonEncode({'schema_version': 1, 'device_id': 'client-device'});
+    await metadata.writeAsString(old);
+    await expectLater(CsvWorkspace(root).initialize(), throwsFormatException);
+    expect(await metadata.readAsString(), old);
+  });
+
+  test('rejects a damaged committed snapshot without replacing it', () async {
+    final root = await Directory.systemTemp.createTemp('arcade-csv-');
+    addTearDown(() => root.delete(recursive: true));
+    final workspace = CsvWorkspace(root);
+    await workspace.initialize();
+    final file = File(
+      p.join(root.path, 'snapshot_000000000001', 'clients.json'),
+    );
+    await file.writeAsString('bad,header');
+    await expectLater(CsvWorkspace(root).initialize(), throwsFormatException);
+    expect(await file.readAsString(), 'bad,header');
+    expect(
+      await Directory(p.join(root.path, 'snapshot_000000000002')).exists(),
+      isFalse,
+    );
+  });
+}

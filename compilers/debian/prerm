@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+
+# dpkg also calls prerm on upgrade and when replacing a conflicting package.
+if [ "$#" -ne 1 ] || [ "$1" != remove ]; then exit 0; fi
+
+cleaner=/usr/lib/arcade/local-data.sh
+while IFS=: read -r user password uid gid info home shell; do
+  case "$uid" in ''|*[!0-9]*) continue ;; esac
+  case "$home" in /|/nonexistent) continue ;; /*) ;; *) continue ;; esac
+  [ "$uid" -ne 0 ] && [ "$uid" -ne 65534 ] && [ -d "$home" ] || continue
+  runtime="/run/user/$uid"
+  if runuser -u "$user" -- env -i PATH=/usr/bin:/bin HOME="$home" \
+      XDG_RUNTIME_DIR="$runtime" "$cleaner" --has-local-data; then
+    if ! runuser -u "$user" -- env -i PATH=/usr/bin:/bin HOME="$home" \
+        XDG_RUNTIME_DIR="$runtime" "$cleaner" --clear; then
+      printf 'ARCAde: limpieza local incompleta para %s.\n' "$user" >&2
+    fi
+  fi
+done < /etc/passwd
+exit 0

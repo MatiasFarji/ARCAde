@@ -1,0 +1,4966 @@
+import 'dart:convert';
+import 'dart:async';
+
+import 'package:arca_client/arca_client.dart';
+import 'package:billing_domain/billing_domain.dart';
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'ui_words.dart';
+
+import 'package:path_provider/path_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'arca_certificate_dialog.dart';
+import 'app_configuration.dart';
+import 'billing_statistics.dart';
+import 'billing_period_fields.dart';
+import 'bulk_billing.dart';
+import 'client_lookup.dart';
+import 'catalog_conflict_dialog.dart';
+import 'storage/catalog_sync.dart';
+import 'client_details_dialog.dart';
+import 'diagnostics.dart';
+import 'demo/demo_identity.dart';
+import 'email_templates.dart';
+import 'template_catalog.dart';
+import 'draft_editor.dart';
+import 'invoice_c_dialog.dart';
+import 'invoice_index.dart';
+import 'invoice_issuance.dart';
+import 'invoice_pdf.dart';
+import 'invoice_pdf_preview.dart';
+import 'invoice_search.dart';
+import 'storage/json_backup.dart';
+import 'workspace.dart';
+import 'workspace_profiles.dart';
+import 'profile_dialog.dart';
+import 'record_card.dart';
+import 'release_update_panel.dart';
+import 'release_updates.dart';
+import 'search_matching.dart';
+import 'platforms/android/documents.dart';
+
+class ArcadeApp extends StatefulWidget {
+  const ArcadeApp({
+    super.key,
+    required this.repository,
+    this.workspace,
+    this.padron,
+    this.diagnostics,
+    this.releaseUpdates,
+    this.systemLanguage = 'es',
+    this.demoMode = false,
+    this.onDemoModeChanged,
+  });
+
+  final DraftRepository repository;
+  final Workspace? workspace;
+  final PadronService? padron;
+  final Diagnostics? diagnostics;
+  final ReleaseUpdates? releaseUpdates;
+
+  final String systemLanguage;
+  final bool demoMode;
+  final Future<void> Function(bool)? onDemoModeChanged;
+
+  @override
+  State<ArcadeApp> createState() => _ArcadeAppState();
+}
+
+class _ArcadeAppState extends State<ArcadeApp> {
+  late String _language = supportedLanguage(widget.systemLanguage);
+
+  @override
+  Widget build(BuildContext context) {
+    final updates = widget.releaseUpdates;
+    if (updates == null) return _buildApp(null);
+    return ListenableBuilder(
+      listenable: updates,
+      builder: (_, _) => _buildApp(updates),
+    );
+  }
+
+  Widget _buildApp(ReleaseUpdates? updates) {
+    const ink = Color(0xff182134);
+    const accent = Color(0xff214db4);
+    final scheme = ColorScheme.fromSeed(seedColor: accent).copyWith(
+      primary: accent,
+      onSurface: ink,
+      surface: const Color(0xfff5f7fc),
+    );
+    return MaterialApp(
+      title: 'ARCAde',
+      debugShowCheckedModeBanner: false,
+      locale: _language == 'es'
+          ? const Locale('es', 'AR')
+          : const Locale('en', 'US'),
+      supportedLocales: const [Locale('es', 'AR'), Locale('en', 'US')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      theme: ThemeData(
+        colorScheme: scheme,
+        cardTheme: CardThemeData(
+          margin: EdgeInsets.zero,
+          elevation: 0,
+          color: Colors.white,
+          shape: RoundedRectangleBorder(
+            side: const BorderSide(color: Color(0xffe2e7f1)),
+            borderRadius: BorderRadius.circular(20),
+          ),
+        ),
+        inputDecorationTheme: const InputDecorationTheme(
+          border: OutlineInputBorder(),
+        ),
+      ),
+      builder: updates != null && updates.requiredRelease != null
+          ? (_, _) => ReleaseUpdateGate(updates)
+          : null,
+      home: updates != null && updates.starting
+          ? ReleaseUpdateGate(updates)
+          : _Workspace(
+              repository: widget.repository,
+              workspace: widget.workspace,
+              padron: widget.padron,
+              diagnostics: widget.diagnostics,
+              releaseUpdates: updates,
+              demoMode: widget.demoMode,
+              onDemoModeChanged: widget.onDemoModeChanged,
+              language: _language,
+              onLanguage: (value) {
+                if (value != _language) setState(() => _language = value);
+              },
+            ),
+    );
+  }
+}
+
+enum _Section {
+  clients('Clientes', Icons.people_outline),
+  invoices('Comprobantes', Icons.receipt_long_outlined),
+  drafts('Borradores', Icons.edit_note_outlined),
+  templates('Plantillas', Icons.description_outlined),
+  products('Productos', Icons.inventory_2_outlined),
+  bulk('Facturación masiva', Icons.view_list_outlined),
+  settings('Configuración', Icons.settings_outlined);
+
+  const _Section(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
+
+const _sampleClients = [
+  Client(id: 'demo-1', name: 'Estudio Jacarandá'),
+  Client(id: 'demo-2', name: 'Tienda La Ribera'),
+  Client(id: 'demo-3', name: 'Taller Arrayán'),
+];
+
+class _Workspace extends StatefulWidget {
+  const _Workspace({
+    required this.repository,
+    this.workspace,
+    this.padron,
+    this.diagnostics,
+    this.releaseUpdates,
+    required this.language,
+    required this.onLanguage,
+    required this.demoMode,
+    this.onDemoModeChanged,
+  });
+  final DraftRepository repository;
+  final Workspace? workspace;
+  final PadronService? padron;
+  final Diagnostics? diagnostics;
+  final ReleaseUpdates? releaseUpdates;
+  final String language;
+  final ValueChanged<String> onLanguage;
+  final bool demoMode;
+  final Future<void> Function(bool)? onDemoModeChanged;
+
+  @override
+  State<_Workspace> createState() => _WorkspaceState();
+}
+
+class _WorkspaceState extends State<_Workspace> {
+  _Section _section = _Section.invoices;
+  bool _showMoreSections = false;
+  bool _switchingMode = false;
+  late Future<List<InvoiceDraft>> _drafts = _track(widget.repository.list());
+  Future<List<List<String>>> _clientGroups = Future.value(const []);
+  late Future<List<Client>> _clients = Future.value(_sampleClients);
+  Future<InvoiceIndex>? _issued;
+  Future<CreditBalanceSnapshot>? _credits;
+  late final _demoIssuance = InvoiceIssuance(
+    fiscal: SimulatedFiscalAuthorization(),
+    registry: DemoInvoiceRegistry(),
+    series: (issuer: '00000000000', pointOfSale: 1, documentType: 11),
+  );
+  final _issuing = <InvoiceDraft>{};
+  WorkspaceConnection _connection = const WorkspaceConnection(
+    ConnectionStatus.unlinked,
+  );
+  SyncInterval _syncInterval = defaultSyncInterval;
+  Timer? _syncTimer;
+  Future<void>? _syncSettingsWrite;
+  Future<void>? _syncJob;
+  String? _syncMessage;
+  final _catalogConflicts = ValueNotifier<List<CatalogConflict>>(const []);
+
+  CatalogConflictWorkspace? get _catalogConflictWorkspace {
+    final workspace = widget.workspace;
+    return workspace is CatalogConflictWorkspace
+        ? workspace as CatalogConflictWorkspace
+        : null;
+  }
+
+  Future<void> _refreshCatalogConflicts() async {
+    final active = _profiles?.activeProfile;
+    final account = _connection.account;
+    try {
+      final conflicts =
+          await _catalogConflictWorkspace?.catalogConflicts() ?? const [];
+      if (mounted &&
+          active == _profiles?.activeProfile &&
+          account == _connection.account &&
+          _connection.allowsEdits) {
+        _catalogConflicts.value = conflicts;
+      }
+    } on Exception {
+      _diagnostics.record('Drive: no se pudo leer el estado de conflictos.');
+    }
+  }
+
+  Future<void> _reviewCatalogConflict(CatalogConflict conflict) async {
+    final workspace = _catalogConflictWorkspace;
+    final active = _profiles?.activeProfile;
+    final account = _connection.account;
+    if (workspace == null || !_canEdit) return;
+    final current = widget.workspace;
+    final names = switch (conflict.table) {
+      'clients' => await current?.clientGroupNames(),
+      'products' => await current?.productGroups(),
+      _ => null,
+    };
+    if (!mounted ||
+        active != _profiles?.activeProfile ||
+        account != _connection.account)
+      return;
+    final choice = await showCatalogConflict(
+      context,
+      conflict,
+      groupNames: names ?? {},
+    );
+    if (choice == null ||
+        !mounted ||
+        active != _profiles?.activeProfile ||
+        account != _connection.account)
+      return;
+    try {
+      await workspace.resolveCatalogConflict(conflict, choice.row);
+      if (!mounted ||
+          active != _profiles?.activeProfile ||
+          account != _connection.account)
+        return;
+      setState(() {
+        _reloadLocal();
+        if (widget.workspace case final current?) {
+          _products = _track(current.products());
+        }
+      });
+      await _refreshCatalogConflicts();
+      await _syncJob;
+      if (mounted &&
+          active == _profiles?.activeProfile &&
+          account == _connection.account) {
+        unawaited(_syncNow());
+      }
+    } on WorkspaceFailure catch (failure) {
+      if (mounted) _notice(failure.message);
+      await _refreshCatalogConflicts();
+    } on Exception {
+      if (mounted) _notice('No se pudo guardar la versión elegida.');
+    }
+  }
+
+  VoidCallback? _reviewRecord(String table, String id) {
+    final conflict = _catalogConflicts.value
+        .where((item) => item.table == table && item.id == id)
+        .firstOrNull;
+    return conflict == null
+        ? null
+        : () => unawaited(_reviewCatalogConflict(conflict));
+  }
+
+  Future<void> _showCatalogConflicts() async {
+    final choice = await showDialog<CatalogConflict>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const UiText('Cambios por revisar'),
+        scrollable: true,
+        content: SizedBox(
+          width: 420,
+          child: ValueListenableBuilder<List<CatalogConflict>>(
+            valueListenable: _catalogConflicts,
+            builder: (context, conflicts, _) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final conflict in conflicts)
+                  ListTile(
+                    title: Text(conflict.name),
+                    subtitle: UiText(catalogTableLabel(conflict.table)),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.pop(context, conflict),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const UiText('Cerrar'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && choice != null) await _reviewCatalogConflict(choice);
+  }
+
+  bool _foregroundIssuance = false;
+  bool _bulkIssuing = false;
+
+  bool _checking = false;
+  bool _removingCertificate = false;
+  late final AppLifecycleListener _lifecycle;
+  bool _switchingProfile = false;
+  Future<ArcaCertificateStatus?>? _arcaCertificate;
+  ArcaCertificateStatus? _verifiedArca;
+  bool _checkingArcaCertificate = false;
+  int? _configuredArcadePoint;
+  bool? _issuerDetailsConfigured;
+  late final _diagnostics = widget.diagnostics ?? Diagnostics();
+  late final KeyEventCallback _keyHandler = _handleDiagnosticKey;
+  String _diagnosticCode = '';
+  Duration? _lastDiagnosticKey;
+  bool _arcaDialogOpen = false;
+  bool _canDownloadCertificate = false;
+
+  WorkspaceProfiles? get _profiles {
+    final workspace = widget.workspace;
+    return workspace is WorkspaceProfiles
+        ? workspace as WorkspaceProfiles
+        : null;
+  }
+
+  String? _displayedProfile;
+  bool get _profileRequired =>
+      _profiles != null && _profiles!.activeProfile == null;
+  bool _choosingProfile = false;
+  bool _offeredStartupProfile = false;
+  bool _restoringAtStartup = false;
+  LocalStartupProfile? _startupProfile;
+
+  Future<void> _restoreAtStartup() async {
+    _restoringAtStartup = true;
+    final workspace = widget.workspace;
+    if (workspace is StartupProfileCache) {
+      unawaited(_readStartupProfile(workspace as StartupProfileCache));
+    }
+    try {
+      await _checkGoogle();
+    } finally {
+      _restoringAtStartup = false;
+      if (mounted) {
+        setState(() {
+          if (!_checkingArcaCertificate) _startupProfile = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _readStartupProfile(StartupProfileCache workspace) async {
+    try {
+      final saved = await workspace.readStartupProfile();
+      if (mounted &&
+          _restoringAtStartup &&
+          saved != null &&
+          !_startupPasswordRequired &&
+          !_hasValidArca) {
+        setState(() {
+          _startupProfile = saved;
+        });
+      }
+    } on Exception {
+      _diagnostics.record(
+        'Comprobantes: no se pudo abrir la copia local al iniciar.',
+      );
+    }
+  }
+
+  bool _startupPasswordRequired = false;
+
+  StartupProfilePreferences? get _startupPreferences {
+    final workspace = widget.workspace;
+    return workspace is StartupProfilePreferences
+        ? workspace as StartupProfilePreferences
+        : null;
+  }
+
+  Future<void> _openStartupProfile() async {
+    final preferences = _startupPreferences;
+    final profiles = _profiles;
+    if (preferences == null ||
+        profiles == null ||
+        profiles.activeProfile != null ||
+        _offeredStartupProfile ||
+        _switchingMode ||
+        _choosingProfile ||
+        _connection.status != ConnectionStatus.linked ||
+        profiles.profiles.isEmpty) {
+      return;
+    }
+    _offeredStartupProfile = true;
+    try {
+      final preferred = await preferences.loadDefaultProfile();
+      if (!mounted || _switchingMode || profiles.activeProfile != null) return;
+      final cuit =
+          preferred ??
+          (profiles.profiles.length == 1 ? profiles.profiles.single : null);
+      if (_startupProfile != null && _startupProfile?.cuit != cuit) {
+        setState(() => _startupProfile = null);
+      }
+      if (cuit != null) await _chooseProfile(cuit);
+    } on Exception {
+      if (mounted) _notice('No se pudo leer el perfil predeterminado.');
+    }
+  }
+
+  Future<void> _setDefaultProfile(String cuit) async {
+    final preferences = _startupPreferences;
+    if (preferences == null) return;
+    try {
+      await preferences.saveDefaultProfile(cuit);
+      if (mounted) {
+        setState(() {});
+        _notice('Perfil predeterminado guardado.');
+      }
+    } on Exception {
+      if (mounted) _notice('No se pudo guardar el perfil predeterminado.');
+    }
+  }
+
+  Future<void> _chooseProfile(String choice) async {
+    final profiles = _profiles;
+    if (profiles == null ||
+        _checking ||
+        _switchingMode ||
+        _foregroundIssuance ||
+        _bulkIssuing ||
+        _savingConfiguration ||
+        _choosingProfile ||
+        _maintainingCsv ||
+        _exportingBackup ||
+        _openingInvoicePdf ||
+        _gmailBusy ||
+        _arcaDialogOpen)
+      return;
+    if (choice == 'default') {
+      if (profiles.activeProfile case final cuit?) {
+        await _setDefaultProfile(cuit);
+      }
+      return;
+    }
+    _choosingProfile = true;
+    var profileChanged = false;
+    try {
+      if (choice != 'change') {
+        if (choice == 'new' || choice.startsWith('delete:')) {
+          await _syncJob;
+        }
+        await _syncSettingsWrite;
+      }
+      if (!mounted) return;
+      final deleting = choice.startsWith('delete:');
+      final changing = choice == 'change';
+      final cuit = switch (choice) {
+        'new' => null,
+        'change' => profiles.activeProfile,
+        _ => deleting ? choice.substring('delete:'.length) : choice,
+      };
+      final switching = !deleting && !changing && cuit != null;
+      if (switching && cuit == profiles.activeProfile) return;
+      if (switching) setState(() => _switchingProfile = true);
+      final needsPassword =
+          cuit == null || await profiles.requiresProfilePassword(cuit);
+      if (!mounted) return;
+      if (switching && needsPassword) {
+        setState(() {
+          _switchingProfile = false;
+          if (_restoringAtStartup) {
+            _startupPasswordRequired = true;
+            _startupProfile = null;
+          }
+        });
+      }
+      final state = !deleting && !changing && cuit != null && !needsPassword
+          ? await profiles.switchProfile(cuit, '')
+          : await showDialog<WorkspaceConnection>(
+              context: context,
+              barrierDismissible: false,
+              builder: (_) => ProfileDialog(
+                workspace: profiles,
+                demo: widget.demoMode,
+                cuit: cuit,
+                delete: deleting,
+                change: changing,
+                requirePassword: needsPassword,
+              ),
+            );
+      if (mounted && state != null && !changing) {
+        if (switching) setState(() => _switchingProfile = true);
+        await _checkGoogle(() async => state);
+        profileChanged = true;
+        final preferences = _startupPreferences;
+        final active = profiles.activeProfile;
+        if (preferences != null && active != null) {
+          try {
+            final preferred = await preferences.loadDefaultProfile();
+            if (preferred == null || preferred == active) {
+              await preferences.saveDefaultProfile(active);
+            }
+          } on Exception {
+            if (mounted)
+              _notice('No se pudo guardar el perfil predeterminado.');
+          }
+        }
+      }
+    } on WorkspaceFailure catch (error) {
+      if (mounted) _notice(error.message);
+    } finally {
+      _choosingProfile = false;
+      if (mounted && profileChanged) unawaited(_syncNow());
+      if (mounted && _switchingProfile) {
+        setState(() => _switchingProfile = false);
+      }
+    }
+  }
+
+  Widget _profileSelector(WorkspaceProfiles profiles) =>
+      PopupMenuButton<String>(
+        tooltip: uiWords(context, 'Cambiar perfil de ARCA'),
+        enabled:
+            !_checking &&
+            !_switchingMode &&
+            !_choosingProfile &&
+            _connection.status == ConnectionStatus.linked,
+        onSelected: _chooseProfile,
+        itemBuilder: (_) => [
+          for (final (index, cuit) in profiles.profiles.indexed)
+            PopupMenuItem(
+              value: cuit,
+              padding: EdgeInsets.zero,
+              child: ColoredBox(
+                color: index.isEven
+                    ? const Color(0xffe2e2e2)
+                    : const Color(0xfff2f2f2),
+                child: ListTile(
+                  dense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                  title: Text(widget.demoMode ? demoName(cuit) : cuit),
+                  subtitle: widget.demoMode ? Text(cuit) : null,
+                  trailing: profiles.activeProfile == cuit
+                      ? const Icon(Icons.check, size: 18)
+                      : null,
+                ),
+              ),
+            ),
+          const PopupMenuItem(value: 'new', child: UiText('Nuevo perfil')),
+          if (_startupPreferences != null &&
+              profiles.activeProfile != null &&
+              profiles.activeProfile != _startupPreferences!.defaultProfile)
+            const PopupMenuItem(
+              value: 'default',
+              child: UiText('Usar este perfil al abrir'),
+            ),
+          if (profiles.profiles.length > 1) ...[
+            const PopupMenuDivider(),
+            for (final cuit in profiles.profiles)
+              PopupMenuItem(
+                value: 'delete:$cuit',
+                child: UiText('Eliminar $cuit'),
+              ),
+          ],
+        ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_switchingProfile || _checkingArcaCertificate)
+                const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    semanticsLabel: 'Cambiando de perfil',
+                  ),
+                )
+              else
+                const Icon(Icons.manage_accounts_outlined),
+              const SizedBox(width: 4),
+              Flexible(
+                child: UiText(switch (profiles.activeProfile) {
+                  final cuit? => widget.demoMode ? demoName(cuit) : cuit,
+                  null => 'Perfiles',
+                }, overflow: TextOverflow.ellipsis),
+              ),
+              const Icon(Icons.arrow_drop_down),
+            ],
+          ),
+        ),
+      );
+
+  bool get _hasValidArca =>
+      _verifiedArca?.expiresAt.isAfter(DateTime.now()) ?? false;
+  bool get _requiresSetup =>
+      !_demo &&
+      (!_connection.allowsEdits || _profileRequired || !_hasValidArca);
+  bool _canSelectSection(_Section section) =>
+      !_requiresSetup ||
+      section == _Section.settings ||
+      _startupProfile != null;
+
+  _Section get _visibleSection =>
+      _canSelectSection(_section) ? _section : _Section.settings;
+  bool get _demo => widget.workspace == null;
+  bool get _canSwitchMode =>
+      !_switchingMode &&
+      !_checking &&
+      !_restoringAtStartup &&
+      !_checkingArcaCertificate &&
+      !_choosingProfile &&
+      !_foregroundIssuance &&
+      !_bulkIssuing &&
+      !_savingConfiguration &&
+      !_maintainingCsv &&
+      !_exportingBackup &&
+      !_openingInvoicePdf &&
+      !_gmailBusy &&
+      !_arcaDialogOpen &&
+      !_removingCertificate;
+
+  Future<void> _toggleDemo(bool enabled) async {
+    final change = widget.onDemoModeChanged;
+    if (change == null || !_canSwitchMode) return;
+    setState(() => _switchingMode = true);
+    _syncTimer?.cancel();
+    try {
+      await _syncJob;
+      await _syncSettingsWrite;
+      final workspace = widget.workspace;
+      if (workspace is WorkspaceModeTransition) {
+        await (workspace as WorkspaceModeTransition).finishBackgroundWork();
+      }
+      if (mounted) await change(enabled);
+    } on Exception {
+      if (!mounted) return;
+      setState(() => _switchingMode = false);
+      if (_connection.allowsEdits && !_profileRequired) _scheduleSync();
+      _notice('No se pudo cambiar el modo de ARCAde.');
+    }
+  }
+
+  bool get _canEdit =>
+      !_switchingMode &&
+      (_demo ||
+          (!_checking &&
+              !_maintainingCsv &&
+              !_removingCertificate &&
+              !_requiresSetup));
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _verifyGoogleOnReturn);
+    HardwareKeyboard.instance.addHandler(_keyHandler);
+    if (!_demo) {
+      unawaited(_loadInterfaceConfiguration());
+      unawaited(_loadGmail());
+      _clients = Future.value([]);
+      _clientGroups = Future.value(const []);
+      unawaited(_restoreAtStartup());
+    } else {
+      _loadInitialInvoices();
+    }
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    _lifecycle.dispose();
+    _catalogConflicts.dispose();
+    HardwareKeyboard.instance.removeHandler(_keyHandler);
+    super.dispose();
+  }
+
+  bool _handleDiagnosticKey(KeyEvent event) {
+    if (event is! KeyDownEvent || event.synthesized) return false;
+    final keyboard = HardwareKeyboard.instance;
+    if (_visibleSection != _Section.settings ||
+        _arcaDialogOpen ||
+        keyboard.isAltPressed ||
+        keyboard.isControlPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isShiftPressed) {
+      _diagnosticCode = '';
+      return false;
+    }
+    final lastKey = _lastDiagnosticKey;
+    if (lastKey != null &&
+        event.timeStamp - lastKey > const Duration(seconds: 4)) {
+      _diagnosticCode = '';
+    }
+    _lastDiagnosticKey = event.timeStamp;
+    final key = event.logicalKey;
+    final digit = switch (key) {
+      LogicalKeyboardKey.digit1 || LogicalKeyboardKey.numpad1 => '1',
+      LogicalKeyboardKey.digit3 || LogicalKeyboardKey.numpad3 => '3',
+      LogicalKeyboardKey.digit7 || LogicalKeyboardKey.numpad7 => '7',
+      _ => '',
+    };
+    _diagnosticCode = digit.isEmpty ? '' : _diagnosticCode + digit;
+    if (_diagnosticCode.length > 4) {
+      _diagnosticCode = _diagnosticCode.substring(_diagnosticCode.length - 4);
+    }
+    switch (_diagnosticCode) {
+      case '1337' when !_diagnostics.enabled:
+        setState(() {
+          _diagnostics.enable();
+          if (widget.releaseUpdates?.lastFailure case final failure?) {
+            _diagnostics.record(failure);
+          }
+          _diagnostics.record('Google Drive: ${_connection.status.name}.');
+          _diagnostics.record(
+            _checkingArcaCertificate
+                ? 'ARCA: verificación del certificado en curso.'
+                : _hasValidArca
+                ? 'ARCA: certificado local verificado.'
+                : 'ARCA: todavía no hay un certificado verificado.',
+          );
+        });
+        unawaited(_logDriveInventory());
+        _notice('Registro de diagnóstico activado.');
+      case '7331' when _diagnostics.enabled:
+        setState(() {
+          _diagnostics.disable();
+          _canDownloadCertificate = false;
+        });
+        _notice('Registro de diagnóstico desactivado.');
+      default:
+        return false;
+    }
+    _diagnosticCode = '';
+    return true;
+  }
+
+  Future<void> _logDriveInventory() async {
+    final workspace = widget.workspace;
+    if (workspace is! DriveDiagnosticsWorkspace) return;
+    try {
+      final files = await (workspace as DriveDiagnosticsWorkspace)
+          .driveInventory();
+      if (!mounted || !_diagnostics.enabled) return;
+      _diagnostics.record(
+        'Google Drive: inventario privado.\n'
+        '${const JsonEncoder.withIndent('  ').convert({
+          'space': widget.demoMode ? 'demo' : 'appDataFolder',
+          'entries': [
+            for (final entry in files) {'path': entry.path, 'type': entry.folder ? 'folder' : 'file'},
+          ],
+        })}',
+        localOnly: true,
+      );
+    } on Exception {
+      if (mounted)
+        _diagnostics.record(
+          'Google Drive: no se pudo listar el inventario privado.',
+        );
+    }
+  }
+
+  Future<void> _copyDiagnostics() async {
+    await Clipboard.setData(ClipboardData(text: _diagnostics.text));
+    if (mounted) _notice('Registro de diagnóstico copiado.');
+  }
+
+  void _verifyGoogleOnReturn() {
+    if (_switchingMode ||
+        _connection.account == null ||
+        _choosingProfile ||
+        _arcaDialogOpen) {
+      return;
+    }
+    if (_connection.status == ConnectionStatus.offline ||
+        _connection.status == ConnectionStatus.blocked) {
+      unawaited(_checkGoogle());
+    }
+  }
+
+  Future<void> _checkGoogle([
+    Future<WorkspaceConnection> Function()? action,
+    String? linkedNotice,
+  ]) async {
+    final workspace = widget.workspace;
+    if (workspace == null || _checking || _switchingMode) return;
+    final allowCertificateDownload = _diagnostics.enabled;
+    setState(() => _checking = true);
+    _diagnostics.record('Google Drive: verificando conexión.');
+    try {
+      final status = await (action ?? workspace.restore)();
+      if (!mounted) return;
+      setState(() {
+        final activeProfile = _profiles?.activeProfile;
+        final keepOfflineCertificate =
+            activeProfile == _displayedProfile &&
+            status.status == ConnectionStatus.offline &&
+            _connection.status == ConnectionStatus.offline &&
+            _hasValidArca;
+        if (_displayedProfile != activeProfile) {
+          _displayedProfile = activeProfile;
+          _clientQuery = '';
+          _useBillingStatistics =
+              _statisticsWorkspace?.useBillingStatistics ?? false;
+          final configuration = widget.workspace;
+          _priceIncludesVat =
+              configuration is ConfigurableWorkspace &&
+              (configuration as ConfigurableWorkspace).priceIncludesVat;
+          _includeSkuOnInvoice =
+              configuration is ConfigurableWorkspace &&
+              (configuration as ConfigurableWorkspace).includeSkuOnInvoice;
+          _catalogConflicts.value = const [];
+          _productQuery = '';
+          _products = Future.value(const []);
+          _draftQuery = '';
+          _verifiedArca = null;
+          _canDownloadCertificate = false;
+          _issued = null;
+          _credits = null;
+          if (_startupProfile == null) _section = _Section.invoices;
+          _showMoreSections = false;
+        }
+        if (!status.allowsEdits || status.account != _connection.account) {
+          _verifiedArca = null;
+          _canDownloadCertificate = false;
+        }
+        if (!status.allowsEdits) _issued = null;
+        if (status.status != ConnectionStatus.linked ||
+            status.account != _connection.account) {
+          _credits = null;
+        }
+        _connection = status;
+        if (!status.allowsEdits || _profileRequired)
+          _catalogConflicts.value = const [];
+        if (!keepOfflineCertificate) {
+          if (status.allowsEdits && !_profileRequired) {
+            _startArcaCheck(
+              workspace,
+              allowCertificateDownload: allowCertificateDownload,
+            );
+          } else {
+            _arcaCertificate = null;
+            _configuredArcadePoint = null;
+            _issuerDetailsConfigured = null;
+            _checkingArcaCertificate = false;
+          }
+        }
+        _reloadLocal();
+      });
+      _diagnostics.record('Google Drive: ${status.status.name}.');
+      if (status.allowsEdits) unawaited(_loadInterfaceConfiguration());
+      if (status.allowsEdits && !_profileRequired) {
+        unawaited(_configureSyncForProfile());
+        unawaited(_refreshCatalogConflicts());
+      } else {
+        _syncTimer?.cancel();
+      }
+      if (linkedNotice != null && status.status == ConnectionStatus.linked) {
+        _notice(linkedNotice);
+      }
+    } on WorkspaceFailure catch (failure) {
+      _diagnostics.record('Google Drive: error en la operación.');
+      if (mounted) _notice(failure.message);
+    } finally {
+      if (mounted) {
+        setState(() => _checking = false);
+        _loadInitialInvoices();
+        await _openStartupProfile();
+      }
+    }
+  }
+
+  BillingStatisticsWorkspace? get _statisticsWorkspace {
+    final workspace = widget.workspace;
+    return workspace is BillingStatisticsWorkspace
+        ? workspace as BillingStatisticsWorkspace
+        : null;
+  }
+
+  bool _useBillingStatistics = false;
+  bool _priceIncludesVat = false;
+  bool _includeSkuOnInvoice = false;
+  bool _savingConfiguration = false;
+
+  Future<void> _loadInterfaceConfiguration() async {
+    final configuration = widget.workspace;
+    if (configuration is! ConfigurableWorkspace) return;
+    final account = _connection.account;
+    final profile = _profiles?.activeProfile;
+    try {
+      final language = await (configuration as ConfigurableWorkspace)
+          .loadLanguage(widget.language);
+      if (configuration is PeriodicWorkspaceSync) {
+        await (configuration as PeriodicWorkspaceSync)
+            .loadLocalStatisticsPreference();
+      }
+      if (!mounted || account != _connection.account) return;
+      widget.onLanguage(language);
+      if (profile == _profiles?.activeProfile) {
+        setState(() {
+          final settings = configuration as ConfigurableWorkspace;
+          _priceIncludesVat = settings.priceIncludesVat;
+          _includeSkuOnInvoice = settings.includeSkuOnInvoice;
+          _useBillingStatistics =
+              _statisticsWorkspace?.useBillingStatistics ?? false;
+        });
+      }
+    } on Exception {
+      _diagnostics.record('Drive: no se pudo cargar configuration.json.');
+    }
+  }
+
+  Future<void> _changePreferences({
+    String? language,
+    bool? priceIncludesVat,
+    bool? includeSkuOnInvoice,
+  }) async {
+    if (_savingConfiguration) return;
+    final configuration = widget.workspace;
+    if (configuration is! ConfigurableWorkspace ||
+        (language == null && _connection.status != ConnectionStatus.linked)) {
+      if (language != null) widget.onLanguage(language);
+      return;
+    }
+    final previousLanguage = widget.language;
+    final previousPrice = _priceIncludesVat;
+    final previousSku = _includeSkuOnInvoice;
+    if (language != null) widget.onLanguage(language);
+    setState(() {
+      _savingConfiguration = true;
+      if (priceIncludesVat != null) _priceIncludesVat = priceIncludesVat;
+      if (includeSkuOnInvoice != null)
+        _includeSkuOnInvoice = includeSkuOnInvoice;
+    });
+    try {
+      final settings = configuration as ConfigurableWorkspace;
+      if (language != null) {
+        await settings.saveLanguage(language);
+      }
+      if (priceIncludesVat != null) {
+        await settings.savePriceIncludesVat(priceIncludesVat);
+      }
+      if (includeSkuOnInvoice != null) {
+        await settings.saveIncludeSkuOnInvoice(includeSkuOnInvoice);
+      }
+    } on Exception {
+      if (mounted) {
+        if (language != null) widget.onLanguage(previousLanguage);
+        if (priceIncludesVat != null)
+          setState(() => _priceIncludesVat = previousPrice);
+        if (includeSkuOnInvoice != null)
+          setState(() => _includeSkuOnInvoice = previousSku);
+        _notice(
+          language == null
+              ? 'No se pudo guardar la configuración en Drive.'
+              : 'No se pudo guardar el idioma en este dispositivo.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _savingConfiguration = false);
+    }
+  }
+
+  Future<void> _changeBillingStatistics(bool enabled) async {
+    final statistics = _statisticsWorkspace;
+    if (statistics == null || _savingConfiguration) return;
+    setState(() => _savingConfiguration = true);
+    try {
+      await statistics.saveUseBillingStatistics(enabled);
+      if (mounted) setState(() => _useBillingStatistics = enabled);
+    } on Exception {
+      if (mounted)
+        _notice('No se pudo guardar la preferencia en este dispositivo.');
+    } finally {
+      if (mounted) setState(() => _savingConfiguration = false);
+    }
+  }
+
+  Future<void> _configureSyncForProfile() async {
+    final workspace = widget.workspace!;
+    final profile = _profiles?.activeProfile;
+    final account = _connection.account;
+    SyncInterval interval = defaultSyncInterval;
+    try {
+      interval = await workspace.readSyncInterval();
+    } on Exception {
+      _diagnostics.record(
+        'Drive: no se pudo leer el intervalo de sincronización.',
+      );
+    }
+    if (!mounted ||
+        profile != _profiles?.activeProfile ||
+        account != _connection.account ||
+        _profileRequired ||
+        !_connection.allowsEdits)
+      return;
+    setState(() {
+      _syncInterval = interval;
+      _syncMessage = null;
+    });
+    _scheduleSync();
+    if (_connection.status == ConnectionStatus.linked) {
+      unawaited(_syncNow());
+    }
+  }
+
+  void _scheduleSync() {
+    _syncTimer?.cancel();
+    if (_switchingMode || !mounted) return;
+    _syncTimer = Timer.periodic(
+      Duration(
+        seconds: _syncInterval.amount * _syncInterval.unit.secondsPerUnit,
+      ),
+      (_) => unawaited(_syncNow()),
+    );
+  }
+
+  Future<void> _setSyncInterval(SyncInterval interval) async {
+    final workspace = widget.workspace;
+    if (workspace == null || _profileRequired) return;
+    setState(() => _syncInterval = interval);
+    _scheduleSync();
+    final previous = _syncSettingsWrite;
+    final write = () async {
+      await previous;
+      try {
+        await workspace.saveSyncInterval(interval);
+      } on WorkspaceFailure catch (failure) {
+        if (mounted) _notice(failure.message);
+      } on Exception {
+        if (mounted)
+          _notice('No se pudo guardar el intervalo de sincronización.');
+      }
+    }();
+    _syncSettingsWrite = write;
+    await write;
+    if (identical(_syncSettingsWrite, write)) _syncSettingsWrite = null;
+  }
+
+  Future<void> _syncNow() {
+    if (_syncJob case final active?) return active;
+    final workspace = widget.workspace;
+    if (workspace == null ||
+        _switchingMode ||
+        _profileRequired ||
+        !_connection.allowsEdits ||
+        _foregroundIssuance ||
+        _bulkIssuing ||
+        _choosingProfile ||
+        _maintainingCsv ||
+        _exportingBackup ||
+        _removingCertificate ||
+        _gmailBusy) {
+      return Future.value();
+    }
+    if (_connection.status == ConnectionStatus.offline) return _checkGoogle();
+    final profile = _profiles?.activeProfile;
+    final account = _connection.account;
+    final job = _performSync(workspace, profile, account);
+    setState(() {
+      _syncJob = job;
+      _syncMessage = null;
+    });
+    return job;
+  }
+
+  Future<void> _performSync(
+    Workspace workspace,
+    String? profile,
+    String? account,
+  ) async {
+    // Keep the state transition asynchronous even if a provider completes immediately.
+    await Future<void>.value();
+    var message = 'Sincronización completada.';
+    final errors = <String>[];
+    InvoiceIndex? index;
+    try {
+      if (workspace is PeriodicWorkspaceSync) {
+        final background = workspace as PeriodicWorkspaceSync;
+        try {
+          await background.syncSharedSettings();
+          if (!mounted || account != _connection.account) return;
+          if (profile != _profiles?.activeProfile) {
+            await _checkGoogle();
+            return;
+          }
+          final interval = await workspace.readSyncInterval();
+          if (!mounted ||
+              profile != _profiles?.activeProfile ||
+              account != _connection.account)
+            return;
+          if (!_savingConfiguration && workspace is ConfigurableWorkspace) {
+            final configuration = workspace as ConfigurableWorkspace;
+            setState(() {
+              _priceIncludesVat = configuration.priceIncludesVat;
+              _includeSkuOnInvoice = configuration.includeSkuOnInvoice;
+              _useBillingStatistics =
+                  _statisticsWorkspace?.useBillingStatistics ?? false;
+            });
+          }
+          if (_syncSettingsWrite == null && interval != _syncInterval) {
+            setState(() => _syncInterval = interval);
+            _scheduleSync();
+          }
+        } on Exception {
+          errors.add('No se pudo actualizar la configuración compartida.');
+        }
+        if (!mounted ||
+            profile != _profiles?.activeProfile ||
+            account != _connection.account)
+          return;
+        if (!_checkingArcaCertificate &&
+            !_foregroundIssuance &&
+            !_bulkIssuing) {
+          try {
+            final certificate = await background.syncArcaCertificate();
+            if (!mounted ||
+                profile != _profiles?.activeProfile ||
+                account != _connection.account)
+              return;
+            if (certificate != null) {
+              setState(() {
+                _verifiedArca = certificate;
+                _arcaCertificate = Future.value(certificate);
+                _startupProfile = null;
+              });
+              await _refreshRecoveredCertificateDetails(workspace, certificate);
+            }
+          } on Exception {
+            errors.add('No se pudieron revisar los certificados en Drive.');
+          }
+        }
+      }
+      try {
+        await workspace.syncCatalogs();
+      } on Exception catch (error) {
+        errors.add(
+          error is WorkspaceFailure
+              ? error.message
+              : 'No se pudieron sincronizar los catálogos.',
+        );
+      }
+      if (!mounted ||
+          profile != _profiles?.activeProfile ||
+          account != _connection.account)
+        return;
+      await _refreshCatalogConflicts();
+      try {
+        index = await workspace.syncInvoices();
+        if (index.offline)
+          errors.add('Se muestran comprobantes guardados en este equipo.');
+      } on Exception catch (error) {
+        errors.add(
+          error is WorkspaceFailure
+              ? error.message
+              : 'No se pudieron sincronizar los comprobantes.',
+        );
+      }
+      if (errors.isNotEmpty) message = errors.join(' ');
+      if (!mounted ||
+          profile != _profiles?.activeProfile ||
+          account != _connection.account ||
+          !_connection.allowsEdits)
+        return;
+      setState(() {
+        _reloadLocal();
+        _products = _track(workspace.products());
+        if (index != null) _issued = Future.value(index);
+        _syncMessage = message;
+      });
+      _diagnostics.record('Drive: $message');
+    } finally {
+      if (mounted) {
+        setState(() => _syncJob = null);
+        final current = _profiles?.activeProfile;
+        if (profile != current && current != null) unawaited(_syncNow());
+      }
+    }
+  }
+
+  void _reloadLocal() {
+    _drafts = _track(widget.repository.list());
+    final workspace = widget.workspace;
+    if (workspace != null) {
+      _clients = _track(workspace.clients());
+      _clientGroups = _track(workspace.clientGroups());
+    }
+  }
+
+  Future<T> _track<T>(Future<T> future) {
+    // A different tab may be visible when the update completes.
+    unawaited(future.then<void>((_) {}, onError: (Object _, StackTrace _) {}));
+    return future;
+  }
+
+  void _notice(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: UiText(message)));
+  }
+
+  void _select(_Section selected) {
+    if (_bulkIssuing) return;
+    if (!_canSelectSection(selected)) return;
+    if (selected == _section && !_showMoreSections) return;
+    final changed = selected != _section;
+    setState(() {
+      _section = selected;
+      _showMoreSections = false;
+      final workspace = widget.workspace;
+      if (changed && workspace != null && _startupProfile == null) {
+        if (selected == _Section.products) {
+          _products = _track(workspace.products());
+        }
+        if (selected == _Section.clients) {
+          _clients = _track(workspace.clients());
+          _clientGroups = _track(workspace.clientGroups());
+        }
+      }
+      _diagnosticCode = '';
+    });
+    if (changed && selected == _Section.invoices) _refreshIssued();
+  }
+
+  void _loadInitialInvoices() {
+    if (_visibleSection == _Section.invoices && _canEdit && _issued == null) {
+      _refreshIssued();
+    }
+  }
+
+  void _refreshIssued() {
+    final workspace = widget.workspace;
+    if (workspace != null && !_canEdit) return;
+    if (workspace == null) {
+      setState(() {
+        _issued = _track(_demoIssuance.refresh().then(DemoInvoiceIndex.new));
+      });
+      return;
+    }
+    if (_issued == null) {
+      setState(() {
+        _issued = _track(workspace.cachedInvoices());
+      });
+    }
+  }
+
+  void _refreshInvoicesNow() {
+    unawaited(_syncNow());
+    final workspace = widget.workspace;
+    if (workspace != null &&
+        _configuredArcadePoint != null &&
+        _connection.status == ConnectionStatus.linked) {
+      setState(() {
+        _credits = _track(workspace.creditBalances());
+      });
+    }
+  }
+
+  Future<void> _issueDemo(InvoiceDraft draft) async {
+    if (_issuing.contains(draft)) return;
+    setState(() => _issuing.add(draft));
+    try {
+      final outcome = await _demoIssuance.issue(draft);
+      _diagnostics.record('Emisión simulada: ${outcome.name}.');
+      if (!mounted) return;
+      _notice(switch (outcome) {
+        IssuanceOutcome.published =>
+          'Factura simulada autorizada. Actualizá la lista para verla.',
+        IssuanceOutcome.pendingPublication =>
+          'Factura simulada autorizada. La sincronización queda pendiente.',
+        IssuanceOutcome.numberUnavailable =>
+          'No se pudo obtener un número disponible. Volvé a intentar.',
+        IssuanceOutcome.uncertain => 'El resultado sigue pendiente. Volvé a consultar el mismo comprobante.',
+      });
+    } on Exception {
+      if (mounted) _notice('No se pudo completar la emisión simulada.');
+    } finally {
+      if (mounted) setState(() => _issuing.remove(draft));
+    }
+  }
+
+  Future<void> _newDraft([
+    InvoiceDraft? original,
+    InvoiceDraft? prefill,
+  ]) async {
+    if (!_canEdit) return;
+    List<Client> clients;
+    List<Product> products;
+    List<List<String>> groups;
+    try {
+      clients = await _clients;
+      groups = await _clientGroups;
+      products = await widget.workspace?.products() ?? [];
+    } catch (_) {
+      if (mounted) _notice('No se pudieron cargar clientes y productos.');
+      return;
+    }
+    if (!mounted || !_canEdit) return;
+    final padron = widget.padron ?? widget.workspace?.padron;
+    if (clients.isEmpty &&
+        padron == null &&
+        prefill == null &&
+        original == null) {
+      _select(_Section.clients);
+      return;
+    }
+    final workspace = widget.workspace;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    InvoiceIssueResult? authorized;
+    final draft = await Navigator.of(context).push<InvoiceDraft>(
+      MaterialPageRoute(
+        builder: (_) => DraftEditor(
+          clients: clients,
+          clientGroups: groups,
+          saveClient: workspace == null
+              ? null
+              : (client) async {
+                  await workspace.addClient(client);
+                  if (mounted) setState(_reloadLocal);
+                },
+          original: original,
+          prefill: prefill,
+          products: products,
+          billingStatistics: _useBillingStatistics
+              ? _statisticsWorkspace?.billingStatistics
+              : null,
+          demo: _demo,
+          padron: padron,
+          trace: _diagnostics.record,
+          issue:
+              workspace == null || _connection.status != ConnectionStatus.linked
+              ? null
+              : (draft) async {
+                  authorized = await _issueInvoiceC(workspace, draft);
+                  return authorized != null;
+                },
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (authorized case final result?) {
+      await _showIssuedInvoice(result);
+      return;
+    }
+    if (draft == null) return;
+    try {
+      if (original == null) {
+        await widget.repository.save(draft);
+      } else {
+        await widget.repository.replace(original, draft);
+      }
+      _diagnostics.record('Comprobantes: borrador guardado localmente.');
+    } catch (_) {
+      if (!mounted) return;
+      _notice('No se pudo agregar el borrador.');
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _reloadLocal();
+      _section = _Section.drafts;
+    });
+    _notice(
+      _demo
+          ? 'Borrador agregado a la sesión de demostración.'
+          : 'Borrador guardado en este dispositivo.',
+    );
+  }
+
+  Future<void> _creditFromInvoice(IssuedInvoice invoice) async {
+    final workspace = widget.workspace;
+    if (workspace == null || !_canEdit) return;
+    try {
+      final prefill = await workspace.prepareCreditNote(invoice);
+      if (mounted) await _newDraft(null, prefill);
+    } on WorkspaceFailure catch (error) {
+      if (mounted) _notice(error.message);
+    } on Exception {
+      if (mounted) _notice('No se pudo cargar la factura original.');
+    }
+  }
+
+  Future<InvoiceIssueResult?> _issueInvoiceC(
+    Workspace workspace,
+    InvoiceDraft draft,
+  ) async {
+    if (_foregroundIssuance) return null;
+    _foregroundIssuance = true;
+    try {
+      await _syncJob;
+      if (!mounted) return null;
+      final point = await workspace.arcadeBillingPoint();
+      final receiverDetails = await workspace.invoiceReceiverDetails(
+        draft.client,
+      );
+      final vat = await workspace.invoiceCVat(
+        draft.client.taxId,
+        creditNoteFor: draft.creditNoteFor,
+      );
+      final associated = draft.creditNoteFor;
+      final requiresVat = associated == null
+          ? await workspace.invoicesRequireVat()
+          : associated.documentType != 11;
+      if (!mounted) return null;
+      final details = await showDialog<InvoiceCDetails>(
+        context: context,
+        builder: (_) => InvoiceCDialog(
+          draft: draft,
+          point: point,
+          vat: vat,
+          requiresVat: requiresVat,
+          priceIncludesVat: associated == null
+              ? _priceIncludesVat
+              : associated.documentType == 6,
+          receiverDetails: receiverDetails,
+        ),
+      );
+      if (!mounted || details == null) return null;
+      return await workspace.issueInvoiceC(draft, details);
+    } on WorkspaceFailure catch (error) {
+      if (mounted) _notice(error.message);
+    } on ArcaProtocolException catch (error) {
+      if (mounted) _notice(error.message);
+    } on ArcaServiceException catch (error) {
+      if (mounted) _notice(error.toString());
+    } on Exception {
+      if (mounted) {
+        _notice(
+          'No se pudo completar la emisión. Revisá el registro de diagnóstico.',
+        );
+      }
+    } finally {
+      _foregroundIssuance = false;
+    }
+    return null;
+  }
+
+  Future<void> _deleteDraft(InvoiceDraft draft) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const UiText('Eliminar borrador'),
+        content: const UiText('Se eliminará el borrador y sus ítems.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const UiText('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const UiText('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true || !_canEdit) return;
+    try {
+      await widget.repository.delete(draft);
+      if (mounted) setState(_reloadLocal);
+    } on Exception {
+      if (mounted) _notice('No se pudo eliminar el borrador.');
+    }
+  }
+
+  Future<void> _editProduct([Product? product]) async {
+    final workspace = widget.workspace;
+    if (workspace == null || !_canEdit) return;
+    final groups = await workspace.productGroups();
+    if (!mounted || widget.workspace != workspace) return;
+    final edit =
+        await showDialog<
+          ({String description, Money price, String? sku, String? groupId})
+        >(
+          context: context,
+          builder: (_) => _ProductDialog(
+            product,
+            priceIncludesVat: _priceIncludesVat,
+            groups: groups,
+          ),
+        );
+    if (edit == null || !mounted || !_canEdit) return;
+    await _changeProducts(
+      () => product == null
+          ? workspace.addProduct(
+              edit.description,
+              edit.price,
+              edit.sku,
+              groupId: edit.groupId,
+            )
+          : workspace.updateProduct(
+              Product(
+                id: product.id,
+                description: edit.description,
+                unitPrice: edit.price,
+                sku: edit.sku,
+                groupId: edit.groupId,
+              ),
+            ),
+    );
+  }
+
+  Future<void> _newProductGroup() async {
+    final workspace = widget.workspace;
+    if (workspace == null || !_canEdit) return;
+    var name = '';
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const UiText('Nuevo grupo de productos'),
+        content: TextField(
+          autofocus: true,
+          maxLength: 50,
+          decoration: const InputDecoration(label: UiText('Nombre del grupo')),
+          onChanged: (value) => name = value,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const UiText('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, name.trim()),
+            child: const UiText('Guardar'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted ||
+        selected == null ||
+        selected.isEmpty ||
+        !_canEdit ||
+        widget.workspace != workspace)
+      return;
+    await _changeProducts(() => workspace.addProductGroup(selected));
+  }
+
+  Future<void> _deleteProduct(Product product) async {
+    final workspace = widget.workspace;
+    if (workspace == null || !_canEdit) return;
+    final confirmed = await _confirmCsvChange(
+      'Eliminar producto',
+      '¿Eliminar ${product.description} del catálogo? Sus comprobantes y borradores se conservan.',
+      'Eliminar',
+    );
+    if (confirmed && mounted && _canEdit) {
+      await _changeProducts(() => workspace.deleteProduct(product.id));
+    }
+  }
+
+  Future<void> _changeProducts(Future<void> Function() change) async {
+    try {
+      await change();
+      if (mounted) {
+        final products = _track(widget.workspace!.products());
+        setState(() {
+          _products = products;
+        });
+      }
+    } on WorkspaceFailure catch (failure) {
+      if (mounted) _notice(failure.message);
+    } on Exception {
+      if (mounted) _notice('No se pudo guardar el cambio en Productos.');
+    }
+  }
+
+  Future<void> _newClient() async {
+    final workspace = widget.workspace;
+    if (workspace == null || !_canEdit) return;
+    final padron = widget.padron ?? workspace.padron;
+    if (padron == null) {
+      _notice('La consulta al padrón de ARCA todavía no está configurada.');
+      return;
+    }
+    final found = await showDialog<Client>(
+      context: context,
+      builder: (_) => ClientLookup(padron: padron, trace: _diagnostics.record),
+    );
+    if (found == null || !mounted) return;
+    await _changeClients(() async {
+      final existing = (await workspace.clients())
+          .where((client) => client.taxId == found.taxId)
+          .firstOrNull;
+      final groups = await _clientGroups;
+      if (!mounted) return;
+      final client = await showClientDetails(
+        context,
+        existing ?? found,
+        groups,
+        editing: existing != null,
+      );
+      if (client == null || !mounted || !_canEdit) return;
+      if (existing == null) {
+        await workspace.addClient(client);
+      } else {
+        await workspace.updateClient(client);
+      }
+    });
+  }
+
+  Future<void> _editClient(Client client) async {
+    final workspace = widget.workspace;
+    if (workspace == null || !_canEdit) return;
+    await _changeClients(() async {
+      final groups = await _clientGroups;
+      if (!mounted) return;
+      final updated = await showClientDetails(
+        context,
+        client,
+        groups,
+        editing: true,
+      );
+      if (updated != null && mounted && _canEdit)
+        await workspace.updateClient(updated);
+    });
+  }
+
+  Future<void> _deleteClient(Client client) async {
+    final workspace = widget.workspace;
+    if (workspace == null || !_canEdit) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const UiText('Eliminar cliente'),
+        content: UiText(
+          '¿Eliminar a ${client.name} de Clientes? Sus comprobantes y borradores se conservan.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const UiText('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const UiText('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted && _canEdit) {
+      await _changeClients(() => workspace.deleteClient(client.id));
+    }
+  }
+
+  Future<void> _newClientGroup() async {
+    final workspace = widget.workspace;
+    if (workspace == null || !_canEdit) return;
+    await _changeClients(() async {
+      final groups = await _clientGroups;
+      if (!mounted) return;
+      var parent = <String>[];
+      var name = '';
+      final form = GlobalKey<FormState>();
+      final group = await showDialog<List<String>>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const UiText('Nuevo grupo'),
+          scrollable: true,
+          content: SizedBox(
+            width: 380,
+            child: Form(
+              key: form,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    autofocus: true,
+                    maxLength: 50,
+                    decoration: const InputDecoration(
+                      label: UiText('Nombre del grupo'),
+                    ),
+                    validator: (value) =>
+                        value!.trim().isEmpty ? 'Ingresá el nombre.' : null,
+                    onSaved: (value) => name = value!.trim(),
+                  ),
+                  ClientGroupField(
+                    groups: groups.where((group) => group.length < 3).toList(),
+                    emptyLabel: 'Nivel principal',
+                    label: 'Grupo principal',
+                    onChanged: (value) => parent = value,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const UiText('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final state = form.currentState!;
+                if (!state.validate()) return;
+                state.save();
+                Navigator.pop(context, [...parent, name]);
+              },
+              child: const UiText('Crear grupo'),
+            ),
+          ],
+        ),
+      );
+      if (group != null && mounted && _canEdit)
+        await workspace.addClientGroup(group);
+    });
+  }
+
+  Future<void> _changeClients(Future<void> Function() action) async {
+    try {
+      await action();
+      if (mounted) setState(_reloadLocal);
+    } on WorkspaceFailure catch (error) {
+      if (mounted) _notice(error.message);
+    } catch (_) {
+      if (mounted) _notice('No se pudieron guardar los cambios de Clientes.');
+    }
+  }
+
+  bool _exportingBackup = false;
+  bool _maintainingCsv = false;
+
+  Future<void> _maintainCsv(Future<void> Function(Workspace) action) async {
+    final workspace = widget.workspace;
+    if (workspace == null || _maintainingCsv || _exportingBackup) return;
+    setState(() => _maintainingCsv = true);
+    try {
+      await action(workspace);
+    } on WorkspaceFailure catch (failure) {
+      if (mounted) _notice(failure.message);
+    } on Exception {
+      if (mounted) _notice('No se pudo completar la operación con los CSV.');
+    } finally {
+      if (mounted) setState(() => _maintainingCsv = false);
+    }
+  }
+
+  Future<bool> _confirmCsvChange(
+    String title,
+    String description,
+    String label,
+  ) async {
+    return await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: UiText(title),
+            content: UiText(description),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const UiText('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: UiText(label),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  Future<void> _importDriveBackup() => _maintainCsv((workspace) async {
+    final source = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(
+          label: 'ZIP',
+          extensions: ['zip'],
+          uniformTypeIdentifiers: ['public.zip-archive'],
+        ),
+      ],
+    );
+    if (!mounted || source == null) return;
+    if (await source.length() > maxJsonBackupSize) {
+      throw const WorkspaceFailure('El ZIP supera el límite de 32 MB.');
+    }
+    if (!mounted ||
+        !await _confirmCsvChange(
+          'Importar respaldo ZIP',
+          'Los registros de ${source.name} pasarán a ser los datos activos de ARCAde en Google Drive. '
+              'Esto cambia el listado de comprobantes para los dispositivos vinculados.',
+          'Importar en Drive',
+        )) {
+      return;
+    }
+    if (!mounted) return;
+    await workspace.importDriveBackup(await source.readAsBytes());
+    if (!mounted) return;
+    setState(() => _issued = null);
+    _notice('Respaldo importado en Google Drive.');
+  });
+
+  Future<void> _clearLocalCsv() => _maintainCsv((workspace) async {
+    if (!_diagnostics.enabled) return;
+    if (!await _confirmCsvChange(
+          'Limpiar datos locales',
+          'Se borrarán los borradores, clientes, productos, plantillas, cambios pendientes y la copia local '
+              'de los comprobantes de este equipo. Los archivos de Google Drive se conservan.',
+          'Borrar datos locales',
+        ) ||
+        !mounted ||
+        !_diagnostics.enabled) {
+      return;
+    }
+    await workspace.clearLocalCsv();
+    if (!mounted) return;
+    setState(() {
+      _issued = null;
+      _reloadLocal();
+    });
+    _notice('Datos locales eliminados.');
+  });
+
+  Future<void> _exportDriveBackup() async {
+    final workspace = widget.workspace;
+    if (workspace == null || _exportingBackup) return;
+    setState(() => _exportingBackup = true);
+    try {
+      final date = DateTime.now().toIso8601String().substring(0, 10);
+      final name = widget.demoMode
+          ? 'ARCAde-Demo-$date.zip'
+          : 'ARCAde-$date.zip';
+      if (AndroidDocuments.isAvailable) {
+        final bytes = await workspace.exportDriveBackup();
+        if (mounted &&
+            await AndroidDocuments.save(name, 'application/zip', bytes) &&
+            mounted) {
+          _notice('Respaldo ZIP guardado.');
+        }
+        return;
+      }
+
+      final destination = await getSaveLocation(
+        suggestedName: name,
+        acceptedTypeGroups: const [
+          XTypeGroup(
+            label: 'ZIP',
+            extensions: ['zip'],
+            uniformTypeIdentifiers: ['public.zip-archive'],
+          ),
+        ],
+      );
+      if (destination == null) return;
+      _diagnostics.record('Google Drive: exportando respaldo de registros.');
+      final bytes = await workspace.exportDriveBackup();
+      await XFile.fromData(
+        bytes,
+        mimeType: 'application/zip',
+      ).saveTo(destination.path);
+      _diagnostics.record('Google Drive: respaldo de registros guardado.');
+      if (mounted) _notice('Respaldo ZIP guardado.');
+    } on WorkspaceFailure catch (failure) {
+      if (mounted) _notice(failure.message);
+    } on Exception {
+      if (mounted) _notice('No se pudo exportar el respaldo ZIP.');
+    } finally {
+      if (mounted) setState(() => _exportingBackup = false);
+    }
+  }
+
+  String? _gmailSender;
+  bool get _gmailLinked => _gmailSender != null;
+  bool _gmailBusy = false;
+
+  GmailWorkspace? get _gmailWorkspace {
+    final workspace = widget.workspace;
+    return workspace is GmailWorkspace ? workspace as GmailWorkspace : null;
+  }
+
+  Future<void> _loadGmail() async {
+    try {
+      final sender = await _gmailWorkspace?.gmailSender();
+      if (mounted && !_gmailBusy) setState(() => _gmailSender = sender);
+    } on Exception {
+      _diagnostics.record('Gmail: no se pudo leer la conexión local.');
+    }
+  }
+
+  Future<void> _changeGmailConnection() async {
+    final gmail = _gmailWorkspace;
+    if (gmail == null || _gmailBusy) return;
+    final unlink = _gmailLinked;
+    final sender = unlink ? null : await _chooseGmailSender();
+    if (!mounted || _gmailBusy || !unlink && sender == null) return;
+    setState(() => _gmailBusy = true);
+    try {
+      if (unlink) {
+        await gmail.disconnectGmail();
+        if (mounted) setState(() => _gmailSender = null);
+      } else {
+        await gmail.configureGmail(sender!);
+        if (mounted) setState(() => _gmailSender = sender);
+      }
+    } on WorkspaceFailure catch (failure) {
+      if (mounted) _notice(failure.message);
+    } on Exception {
+      if (mounted) _notice('No se pudo actualizar la conexión de Gmail.');
+    } finally {
+      if (mounted) setState(() => _gmailBusy = false);
+    }
+  }
+
+  Future<String?> _chooseGmailSender() {
+    final key = GlobalKey<FormState>();
+    final account = _connection.account ?? '';
+    var sender = validInvoiceEmail(account) ? account : '';
+    return showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const UiText('Configurar Gmail'),
+        content: Form(
+          key: key,
+          child: TextFormField(
+            initialValue: sender,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(
+              label: UiText('Correo Gmail remitente'),
+            ),
+            validator: (value) => validInvoiceEmail(value?.trim() ?? '')
+                ? null
+                : uiWords(context, 'Ingresá un correo Gmail válido.'),
+            onSaved: (value) => sender = value!.trim(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const UiText('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final form = key.currentState!;
+              if (!form.validate()) return;
+              form.save();
+              Navigator.pop(context, sender);
+            },
+            child: const UiText('Autorizar Gmail'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _offerInvoiceEmail(List<IssuedInvoice> invoices) async {
+    final gmail = _gmailWorkspace;
+    if (!_gmailLinked ||
+        _gmailBusy ||
+        gmail == null ||
+        invoices.isEmpty ||
+        _connection.status != ConnectionStatus.linked)
+      return;
+    setState(() => _gmailBusy = true);
+    try {
+      await _syncJob;
+      if (!mounted) return;
+      final templates = templatesForKind(
+        TemplateKind.email,
+        widget.language,
+        await _templateWorkspace?.templates() ?? const [],
+      );
+      if (!mounted) return;
+      final recipients = <({IssuedInvoice invoice, Client? client})>[];
+      for (final invoice in invoices) {
+        try {
+          recipients.add((
+            invoice: invoice,
+            client: await gmail.invoiceEmailClient(invoice),
+          ));
+        } on Exception {
+          recipients.add((invoice: invoice, client: null));
+        }
+        if (!mounted) return;
+      }
+      final available = recipients
+          .where((row) => validInvoiceEmail(row.client?.email?.trim() ?? ''))
+          .toList();
+      var template = templates.first;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, update) => AlertDialog(
+            title: const UiText('Enviar comprobantes por email'),
+            scrollable: true,
+            content: SizedBox(
+              width: 480,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  DropdownButtonFormField<String>(
+                    initialValue: template.id,
+                    decoration: const InputDecoration(
+                      label: UiText('Plantilla de email'),
+                    ),
+                    items: [
+                      for (final choice in templates)
+                        DropdownMenuItem(
+                          value: choice.id,
+                          child: Text(choice.label),
+                        ),
+                    ],
+                    onChanged: (id) => update(
+                      () => template = templates.firstWhere(
+                        (choice) => choice.id == id,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  for (final row in recipients)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: CopyableText(
+                        child: Text(
+                          '${row.invoice.formattedNumber} · ${row.invoice.customer}',
+                        ),
+                      ),
+                      subtitle:
+                          validInvoiceEmail(row.client?.email?.trim() ?? '')
+                          ? CopyableText(child: Text(row.client!.email!.trim()))
+                          : const UiText('Cliente sin correo válido'),
+                    ),
+                  if (available.isNotEmpty) ...[
+                    const Divider(),
+                    CopyableText(
+                      child: Text(
+                        renderInvoiceEmail(
+                          template.subject,
+                          available.first.client!,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    CopyableText(
+                      child: Text(
+                        renderInvoiceEmail(
+                          template.body,
+                          available.first.client!,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const UiText('Omitir'),
+              ),
+              FilledButton(
+                onPressed: available.isEmpty
+                    ? null
+                    : () => Navigator.pop(context, true),
+                child: const UiText('Enviar por Gmail'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+      var sent = 0;
+      final failures = <String>[];
+      final progress = ValueNotifier((completed: 0, total: available.length));
+      final done = showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => PopScope(
+          canPop: false,
+          child: AlertDialog(
+            title: const UiText('Enviando comprobantes…'),
+            content: ValueListenableBuilder(
+              valueListenable: progress,
+              builder: (_, value, _) =>
+                  LinearProgressIndicator(value: value.completed / value.total),
+            ),
+          ),
+        ),
+      );
+      try {
+        for (final row in available) {
+          if (!mounted) break;
+          final client = row.client!;
+          try {
+            await gmail.sendInvoiceEmail(
+              row.invoice,
+              address: client.email!.trim(),
+              subject: renderInvoiceEmail(template.subject, client),
+              body: renderInvoiceEmail(template.body, client),
+            );
+            sent++;
+          } on WorkspaceFailure catch (failure) {
+            failures.add('${row.invoice.formattedNumber} · ${failure.message}');
+          } on Exception {
+            failures.add(row.invoice.formattedNumber);
+          }
+          progress.value = (
+            completed: sent + failures.length,
+            total: available.length,
+          );
+        }
+      } finally {
+        if (mounted) {
+          Navigator.of(context, rootNavigator: true).pop();
+          await done;
+        }
+        progress.dispose();
+      }
+      if (mounted) {
+        if (failures.isEmpty) {
+          final label = widget.demoMode
+              ? 'Envíos simulados'
+              : 'Correos enviados';
+          _notice('${uiWords(context, label)}: $sent');
+        } else {
+          await showDialog<void>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const UiText('Gmail no confirmó todos los envíos.'),
+              scrollable: true,
+              content: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${uiWords(context, 'Correos enviados')}: $sent'),
+                  for (final failure in failures)
+                    CopyableText(child: UiText(failure)),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const UiText('Cerrar'),
+                ),
+              ],
+            ),
+          );
+        }
+      }
+    } on Exception {
+      if (mounted) _notice('No se pudo preparar el envío por Gmail.');
+    } finally {
+      if (mounted) setState(() => _gmailBusy = false);
+    }
+  }
+
+  TemplateWorkspace? get _templateWorkspace {
+    final workspace = widget.workspace;
+    return workspace is TemplateWorkspace
+        ? workspace as TemplateWorkspace
+        : null;
+  }
+
+  Widget _templateCategories() => Center(
+    child: Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 12,
+      runSpacing: 8,
+      children: [
+        for (final (kind, name, icon) in [
+          (TemplateKind.invoice, 'Facturas', Icons.receipt_long_outlined),
+          (TemplateKind.email, 'Emails', Icons.email_outlined),
+          (TemplateKind.whatsapp, 'WhatsApps', Icons.chat_outlined),
+        ])
+          OutlinedButton.icon(
+            icon: Icon(icon),
+            label: UiText(name),
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => TemplateCatalog(
+                kind: kind,
+                title: name,
+                language: widget.language,
+                workspace: _canEdit ? _templateWorkspace : null,
+                cachedTemplates: _startupProfile?.templates,
+                onChanged: () => unawaited(_syncNow()),
+                conflicts: _catalogConflicts,
+                onReviewConflict: _reviewCatalogConflict,
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  bool _openingInvoicePdf = false;
+
+  Future<void> _showInvoicePdf(IssuedInvoice invoice) async {
+    final workspace = widget.workspace;
+    if (workspace == null || _openingInvoicePdf) return;
+    final label = invoiceIssueLabel(invoice.id.documentType);
+    final canOpen =
+        AndroidDocuments.isAvailable ||
+        !kIsWeb &&
+            const {
+              TargetPlatform.macOS,
+              TargetPlatform.linux,
+              TargetPlatform.windows,
+            }.contains(defaultTargetPlatform);
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: CopyableText(child: UiText('$label ${invoice.formattedNumber}')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const UiText('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const UiText('Descargar PDF'),
+          ),
+          if (canOpen)
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const UiText('Abrir PDF'),
+            ),
+        ],
+      ),
+    );
+    if (open == null || !mounted || _openingInvoicePdf) return;
+    _openingInvoicePdf = true;
+    final filename = invoicePdfFilename(
+      issuer: invoice.id.issuer,
+      documentType: invoice.id.documentType,
+      pointOfSale: invoice.id.pointOfSale,
+      number: invoice.id.number,
+    );
+    final name = widget.demoMode ? 'DEMO-$filename' : filename;
+    var stage = 'generación';
+    Future<Uint8List> generate() async {
+      _diagnostics.record('PDF: iniciando generación.');
+      final bytes = await workspace.invoicePdf(invoice);
+      _diagnostics.record(
+        'PDF: generado correctamente (${bytes.length} bytes).',
+      );
+      return bytes;
+    }
+
+    try {
+      if (AndroidDocuments.isAvailable) {
+        final bytes = await generate();
+        if (!mounted) return;
+        stage = open ? 'apertura' : 'descarga';
+        final result = open
+            ? await AndroidDocuments.openPdf(name, bytes)
+            : await AndroidDocuments.save(name, 'application/pdf', bytes);
+        if (mounted && open && !result) {
+          _notice('No se encontró un visor de PDF. Podés descargar el PDF.');
+        } else if (mounted && !open && result) {
+          _notice('PDF guardado.');
+        }
+        return;
+      }
+      if (open) {
+        final bytes = await generate();
+        stage = 'apertura';
+        if (defaultTargetPlatform == TargetPlatform.macOS) {
+          await const MethodChannel('arcade/window')
+              .invokeMethod<void>('showPDF', bytes);
+          return;
+        }
+        final root = await getTemporaryDirectory();
+        final directory = await root.createTemp('arcade-pdf-');
+        final location = '${directory.path}/$name';
+        await XFile.fromData(
+          bytes,
+          mimeType: 'application/pdf',
+        ).saveTo(location);
+        if (await launchUrl(Uri.file(location))) return;
+        if (mounted) {
+          _notice('No se pudo abrir el visor. Podés descargar el PDF.');
+        }
+        return;
+      }
+      stage = 'descarga';
+      final destination = await getSaveLocation(
+        suggestedName: name,
+        acceptedTypeGroups: const [
+          XTypeGroup(
+            label: 'PDF',
+            extensions: ['pdf'],
+            uniformTypeIdentifiers: ['com.adobe.pdf'],
+          ),
+        ],
+      );
+      if (destination == null) return;
+      stage = 'generación';
+      final bytes = await generate();
+      stage = 'descarga';
+      await XFile.fromData(
+        bytes,
+        mimeType: 'application/pdf',
+      ).saveTo(destination.path);
+      if (mounted) _notice('PDF guardado.');
+    } on WorkspaceFailure catch (error) {
+      _diagnostics.record('PDF: falló la $stage (WorkspaceFailure).');
+      if (mounted) _notice(error.message);
+    } on PlatformException catch (error) {
+      _diagnostics.record('PDF: falló la $stage (PlatformException).');
+      if (!mounted) return;
+      if (error.code == 'DOCUMENT' && error.message != null) {
+        _notice(error.message!);
+      } else {
+        _notice(_pdfFailureMessage(stage));
+      }
+    } catch (error) {
+      _diagnostics.record('PDF: falló la $stage (${error.runtimeType}).');
+      if (mounted) _notice(_pdfFailureMessage(stage));
+    } finally {
+      _openingInvoicePdf = false;
+    }
+  }
+
+  static String _pdfFailureMessage(String stage) => switch (stage) {
+    'apertura' => 'El PDF se generó, pero no se pudo abrir. Podés descargarlo.',
+    'descarga' => 'No se pudo guardar el PDF.',
+    _ => 'No se pudo generar el PDF. Revisá el registro de diagnóstico.',
+  };
+
+  Future<void> _configureInvoiceLogo() async {
+    final workspace = widget.workspace;
+    if (workspace == null) return;
+    final choose = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const UiText('Logo del comprobante'),
+        content: const UiText('Elegí una imagen SVG, PNG o JPEG.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const UiText('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const UiText('Quitar logo'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const UiText('Elegir imagen'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || choose == null) return;
+    try {
+      if (!choose) {
+        await workspace.setInvoiceLogo(null);
+        if (mounted) _notice('Logo eliminado.');
+        return;
+      }
+      final file = await openFile(
+        acceptedTypeGroups: const [
+          XTypeGroup(
+            label: 'Logo SVG, PNG o JPEG',
+            extensions: ['svg', 'png', 'jpg', 'jpeg'],
+            uniformTypeIdentifiers: [
+              'public.svg-image',
+              'public.png',
+              'public.jpeg',
+            ],
+          ),
+        ],
+      );
+      if (file == null) return;
+      if (await file.length() > 2 * 1024 * 1024) {
+        throw const WorkspaceFailure('El logo debe pesar hasta 2 MB.');
+      }
+      await workspace.setInvoiceLogo((
+        bytes: await file.readAsBytes(),
+        svg: file.name.toLowerCase().endsWith('.svg'),
+      ));
+      if (mounted) {
+        _notice('Logo del comprobante guardado en este dispositivo.');
+      }
+    } on WorkspaceFailure catch (error) {
+      if (mounted) _notice(error.message);
+    } on Exception {
+      if (mounted) _notice('No se pudo guardar el logo del comprobante.');
+    }
+  }
+
+  Future<void> _savePdfPreview() async {
+    try {
+      if (AndroidDocuments.isAvailable) {
+        final preview = await sampleInvoicePdf(
+          logo: await widget.workspace?.invoiceLogo(),
+        );
+        final bytes = await preview.render();
+        if (mounted &&
+            await AndroidDocuments.save(
+              'ARCAde-Factura-B-ejemplo.pdf',
+              'application/pdf',
+              bytes,
+            ) &&
+            mounted) {
+          _notice('PDF de ejemplo guardado.');
+        }
+        return;
+      }
+
+      final destination = await getSaveLocation(
+        suggestedName: 'ARCAde-Factura-B-ejemplo.pdf',
+        acceptedTypeGroups: const [
+          XTypeGroup(
+            label: 'PDF',
+            extensions: ['pdf'],
+            uniformTypeIdentifiers: ['com.adobe.pdf'],
+          ),
+        ],
+      );
+      if (destination == null) return;
+      final preview = await sampleInvoicePdf(
+        logo: await widget.workspace?.invoiceLogo(),
+      );
+      final bytes = await preview.render();
+      await XFile.fromData(
+        bytes,
+        mimeType: 'application/pdf',
+      ).saveTo(destination.path);
+      if (mounted) _notice('PDF de ejemplo guardado.');
+    } on Exception {
+      if (mounted) _notice('No se pudo guardar el PDF de ejemplo.');
+    }
+  }
+
+  Future<void> _refreshRecoveredCertificateDetails(
+    Workspace workspace,
+    ArcaCertificateStatus certificate,
+  ) async {
+    final account = _connection.account;
+    final configured = await workspace.hasIssuerDetails();
+    int? point;
+    try {
+      point = await workspace.arcadeBillingPoint();
+    } on WorkspaceFailure {
+      // A recovered certificate can have pending point-of-sale setup.
+    }
+    if (!mounted ||
+        account != _connection.account ||
+        _verifiedArca != certificate)
+      return;
+    setState(() {
+      _issuerDetailsConfigured = configured;
+      _configuredArcadePoint = point;
+      if (point != null) _credits = _track(workspace.creditBalances());
+    });
+    _loadInitialInvoices();
+  }
+
+  void _checkArcaCertificate() {
+    final workspace = widget.workspace;
+    if (workspace == null || !_connection.allowsEdits) return;
+    setState(() => _startArcaCheck(workspace));
+  }
+
+  void _startArcaCheck(
+    Workspace workspace, {
+    bool allowCertificateDownload = false,
+  }) {
+    _verifiedArca = null;
+    _issuerDetailsConfigured = null;
+    _configuredArcadePoint = null;
+    _checkingArcaCertificate = true;
+    _diagnostics.record('ARCA: verificando el certificado.');
+    final check = _arcaCertificate = _track(workspace.checkArcaCertificate());
+    unawaited(
+      check.then<void>(
+        (status) async {
+          if (!mounted || !identical(check, _arcaCertificate)) return;
+          setState(() {
+            _verifiedArca = status;
+            final cached = _startupProfile;
+            if (status != null && cached?.cuit == status.cuit) {
+              _issued ??= cached?.invoices;
+              if (_section == _Section.products) {
+                _products = _track(workspace.products());
+              }
+            }
+            _startupProfile = null;
+          });
+          _loadInitialInvoices();
+
+          int? point;
+          bool? issuerDetailsConfigured;
+          if (status != null) {
+            try {
+              issuerDetailsConfigured = await workspace.hasIssuerDetails();
+            } on Exception {
+              _diagnostics.record(
+                'ARCA: no se pudo leer la configuración del emisor.',
+              );
+            }
+          }
+          if (status != null && _connection.status == ConnectionStatus.linked) {
+            try {
+              point = await workspace.arcadeBillingPoint();
+            } on Exception {
+              // The certificate is valid even if PVEL setup still needs attention.
+            }
+          }
+          if (!mounted || !identical(check, _arcaCertificate)) return;
+          setState(() {
+            _configuredArcadePoint = point;
+            if (point != null) _credits = _track(workspace.creditBalances());
+            _issuerDetailsConfigured = issuerDetailsConfigured;
+            _checkingArcaCertificate = false;
+            if (status != null &&
+                allowCertificateDownload &&
+                _diagnostics.enabled) {
+              _canDownloadCertificate = true;
+            }
+          });
+          _diagnostics.record(
+            status == null
+                ? 'ARCA: certificado válido ausente.'
+                : 'ARCA: certificado verificado.',
+          );
+        },
+        onError: (Object _, StackTrace _) {
+          if (mounted && identical(check, _arcaCertificate)) {
+            setState(() {
+              _checkingArcaCertificate = false;
+              _startupProfile = null;
+            });
+            _diagnostics.record('ARCA: falló la verificación del certificado.');
+          }
+        },
+      ),
+    );
+  }
+
+  Future<void> _removeArcaCertificate() async {
+    final workspace = widget.workspace;
+    if (workspace == null || !_diagnostics.enabled || _arcaDialogOpen) return;
+    _arcaDialogOpen = true;
+    try {
+      if (!await _confirmCsvChange(
+            'Eliminar certificado de ARCA',
+            'Se borrarán de forma permanente la clave, el certificado de este equipo y todos los respaldos del perfil activo en Drive. El certificado seguirá vigente en ARCA.',
+            'Eliminar certificado',
+          ) ||
+          !mounted ||
+          !_diagnostics.enabled)
+        return;
+
+      setState(() => _removingCertificate = true);
+      try {
+        await workspace.removeArcaCertificate();
+        if (mounted)
+          _notice('Certificado local y respaldos de Drive eliminados.');
+        _diagnostics.record(
+          'ARCA: certificado local y respaldos de Drive eliminados.',
+        );
+      } on WorkspaceFailure catch (failure) {
+        _diagnostics.record('ARCA: ${failure.message}');
+        if (mounted) _notice(failure.message);
+      } finally {
+        if (mounted) {
+          setState(() {
+            _removingCertificate = false;
+            _verifiedArca = null;
+            _arcaCertificate = null;
+            _canDownloadCertificate = false;
+            _issued = null;
+            _credits = null;
+          });
+        }
+      }
+    } finally {
+      _arcaDialogOpen = false;
+    }
+  }
+
+  Future<void> _configureArcaCertificate() async {
+    final workspace = widget.workspace;
+    if (workspace == null ||
+        _checking ||
+        _arcaDialogOpen ||
+        _connection.status != ConnectionStatus.linked) {
+      return;
+    }
+    final allowCertificateDownload = _diagnostics.enabled;
+    _arcaDialogOpen = true;
+    _diagnosticCode = '';
+    var attempted = false;
+    var pointSkipped = false;
+    final folder = await showDialog<Uri>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => ArcaCertificateDialog<Uri>(
+        demo: widget.demoMode,
+        existingCuit: _verifiedArca?.cuit,
+        fixedCuit: _profiles?.activeProfile,
+        configure: (cuit, password) async {
+          attempted = true;
+          _diagnostics.record('ARCA: solicitando certificado.');
+          try {
+            final folder = await workspace.configureArcaCertificate(
+              cuit,
+              password,
+              confirmIssuerDetails: _confirmIssuerDetails,
+              selectPointOfSale: (addresses, activities) async {
+                final selection = await _selectPointOfSaleDetails(
+                  addresses,
+                  activities,
+                );
+                pointSkipped = selection == null;
+                return selection;
+              },
+            );
+            _diagnostics.record('ARCA: certificado guardado.');
+            return folder;
+          } catch (_) {
+            _diagnostics.record('ARCA: error al solicitar el certificado.');
+            rethrow;
+          }
+        },
+      ),
+    ).whenComplete(() => _arcaDialogOpen = false);
+    if (!mounted || !attempted) return;
+    setState(
+      () => _startArcaCheck(
+        workspace,
+        allowCertificateDownload: allowCertificateDownload,
+      ),
+    );
+    if (folder != null) {
+      _notice(
+        pointSkipped
+            ? 'Certificado guardado. El punto ARCAde quedó pendiente.'
+            : 'Configuración de ARCA completada.',
+      );
+    }
+  }
+
+  Future<void> _editIssuerDetails() async {
+    final workspace = widget.workspace;
+    if (workspace == null || _arcaDialogOpen) return;
+    _arcaDialogOpen = true;
+    try {
+      await workspace.editIssuerDetails(_confirmIssuerDetails, (
+        cuit,
+        signIn,
+      ) async {
+        if (!mounted) return;
+        await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => ArcaCertificateDialog<bool>(
+            existingCuit: cuit,
+            title: 'Consultar datos del emisor',
+            description: 'Ingresá tu clave fiscal para consultar los datos del emisor en ARCA.',
+            configure: (_, password) async {
+              await signIn(password);
+              return true;
+            },
+          ),
+        );
+      });
+      final configured = await workspace.hasIssuerDetails();
+      if (mounted) setState(() => _issuerDetailsConfigured = configured);
+    } catch (_) {
+      if (mounted) _notice('No se pudieron guardar los datos del emisor.');
+    } finally {
+      _arcaDialogOpen = false;
+    }
+  }
+
+  Future<IssuerDetails?> _confirmIssuerDetails(IssuerDetails suggestion) async {
+    if (!mounted) return null;
+    final form = GlobalKey<FormState>();
+    var activityStart = suggestion.activityStart;
+    var grossIncome = suggestion.grossIncome;
+    return showDialog<IssuerDetails>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const UiText('Datos del emisor'),
+        scrollable: true,
+        content: Form(
+          key: form,
+          child: SizedBox(
+            width: 400,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const UiText(
+                  'Confirmá los datos que aparecerán en el PDF. Si ARCA informa solo un mes, se sugiere el día 1.',
+                ),
+                const SizedBox(height: 16),
+                TextFormField(
+                  initialValue: activityStart,
+                  decoration: const InputDecoration(
+                    label: UiText('Fecha de inicio de actividades'),
+                    hint: UiText('DD/MM/AAAA'),
+                  ),
+                  onSaved: (value) => activityStart = value!.trim(),
+                  validator: (value) {
+                    final fields = RegExp(r'^([0-9]{2})/([0-9]{2})/([0-9]{4})$')
+                        .firstMatch(value?.trim() ?? '');
+                    if (fields != null) {
+                      final day = int.parse(fields[1]!);
+                      final month = int.parse(fields[2]!);
+                      final year = int.parse(fields[3]!);
+                      final date = DateTime(year, month, day);
+                      if (year > 0 &&
+                          date.year == year &&
+                          date.month == month &&
+                          date.day == day &&
+                          !date.isAfter(DateTime.now()))
+                        return null;
+                    }
+                    return 'Ingresá una fecha válida (DD/MM/AAAA).';
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  initialValue: grossIncome,
+                  maxLength: 80,
+                  decoration: const InputDecoration(
+                    label: UiText('Ingresos Brutos'),
+                    hint: UiText('Régimen, condición o número de inscripción'),
+                  ),
+                  onSaved: (value) => grossIncome = value!.trim(),
+                  validator: (value) => (value?.trim().isEmpty ?? true)
+                      ? 'Ingresá la condición o el número de inscripción.'
+                      : null,
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const UiText('Más tarde'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final state = form.currentState!;
+              if (!state.validate()) return;
+              state.save();
+              Navigator.pop(context, (
+                activityStart: activityStart,
+                grossIncome: grossIncome,
+              ));
+            },
+            child: const UiText('Guardar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showCertificateRevocation() async {
+    if (widget.demoMode) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const UiText('Cómo dar de baja un certificado'),
+          content: const UiText(
+            'El certificado de demostración se puede quitar desde Configuración.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const UiText('Cerrar'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    final openContact = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const UiText('Cómo dar de baja un certificado'),
+        scrollable: true,
+        content: CopyableText(
+          child: const UiText(
+            'Para solicitar instrucciones de baja de un certificado de Web Services, consultá a ARCA por su canal de producción: sri@arca.gob.ar.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const UiText('Cerrar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const UiText('Contacto oficial de ARCA'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && openContact == true) {
+      await _openDrive(
+        Uri.https('www.arca.gob.ar', '/ws/'),
+        'No se pudo abrir el portal de ARCA.',
+      );
+    }
+  }
+
+  Future<void> _downloadArcaCertificate() async {
+    final workspace = widget.workspace;
+    if (workspace == null ||
+        !_canDownloadCertificate ||
+        !_diagnostics.enabled ||
+        _requiresSetup) {
+      return;
+    }
+    final name = widget.demoMode
+        ? 'ARCAde-Demo-certificado.zip'
+        : 'ARCAde-certificado.zip';
+    try {
+      if (AndroidDocuments.isAvailable) {
+        final bytes = await workspace.exportArcaCertificate();
+        if (!mounted || !_canDownloadCertificate || !_diagnostics.enabled)
+          return;
+        if (await AndroidDocuments.save(name, 'application/zip', bytes) &&
+            mounted) {
+          _notice('Certificado exportado.');
+        }
+        return;
+      }
+
+      final destination = await getSaveLocation(
+        suggestedName: name,
+        acceptedTypeGroups: const [
+          XTypeGroup(
+            label: 'ZIP',
+            extensions: ['zip'],
+            uniformTypeIdentifiers: ['public.zip-archive'],
+          ),
+        ],
+      );
+      if (!mounted ||
+          destination == null ||
+          !_canDownloadCertificate ||
+          !_diagnostics.enabled) {
+        return;
+      }
+      final bytes = await workspace.exportArcaCertificate();
+      if (!mounted || !_canDownloadCertificate || !_diagnostics.enabled) return;
+      await XFile.fromData(
+        bytes,
+        mimeType: 'application/zip',
+      ).saveTo(destination.path);
+      if (mounted) _notice('Certificado exportado.');
+    } on Exception {
+      if (mounted) _notice('No se pudo exportar el certificado.');
+    }
+  }
+
+  Future<void> _openDrive(Uri url, String errorMessage) async {
+    try {
+      if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+        throw StateError(errorMessage);
+      }
+    } catch (_) {
+      if (mounted) _notice(errorMessage);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final sideMargin = width >= 720 ? 36.0 : 20.0;
+    final isSettings = _visibleSection == _Section.settings;
+    final content = SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        key: PageStorageKey(_visibleSection),
+        padding: EdgeInsets.symmetric(horizontal: sideMargin, vertical: 24),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: isSettings ? 700 : 1100),
+            child: ValueListenableBuilder<List<CatalogConflict>>(
+              valueListenable: _catalogConflicts,
+              builder: (context, conflicts, _) => SizedBox(
+                width: double.infinity,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (conflicts.isNotEmpty && _canEdit)
+                      Center(
+                        child: TextButton.icon(
+                          onPressed: _showCatalogConflicts,
+                          icon: const Icon(Icons.sync_problem),
+                          label: UiText(
+                            '${uiWords(context, 'Cambios por revisar')} (${conflicts.length})',
+                          ),
+                        ),
+                      ),
+                    if (widget.releaseUpdates case final updates?
+                        when !isSettings && updates.showNotice) ...[
+                      ReleaseUpdatePanel(updates, notice: true),
+                      const SizedBox(height: 16),
+                    ],
+                    _buildSection(),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return AbsorbPointer(
+      absorbing: _switchingMode,
+      child: Scaffold(
+        appBar: AppBar(
+          title: _profiles == null
+              ? const UiText(
+                  'ARCAde',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                )
+              : Row(
+                  children: [
+                    Flexible(child: _profileSelector(_profiles!)),
+                    if (width >= 530)
+                      const UiText(
+                        'ARCAde',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                  ],
+                ),
+          actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: Chip(
+                avatar: Icon(
+                  (_demo || widget.demoMode)
+                      ? Icons.science_outlined
+                      : Icons.cloud_outlined,
+                  size: 17,
+                ),
+                label: UiText(
+                  (_demo || widget.demoMode)
+                      ? 'Demostración'
+                      : _switchingProfile ||
+                            (_checkingArcaCertificate &&
+                                _section == _Section.invoices)
+                      ? 'Cargando perfil'
+                      : _checking
+                      ? 'Verificando'
+                      : _connection.status.label,
+                ),
+              ),
+            ),
+          ],
+        ),
+        body: content,
+        bottomNavigationBar: _requiresSetup && _startupProfile == null
+            ? null
+            : _WorkspaceNavigation(
+                selected: _visibleSection,
+                expanded: _showMoreSections,
+                onSelect: _select,
+                onExpand: () =>
+                    setState(() => _showMoreSections = !_showMoreSections),
+              ),
+      ),
+    );
+  }
+
+  Future<List<Product>> _products = Future.value(const []);
+  String _productQuery = '';
+  String _clientQuery = '';
+  String _draftQuery = '';
+
+  Widget _buildSection() {
+    return switch (_visibleSection) {
+      _Section.clients => _Clients(
+        clients: _startupProfile?.clients ?? _clients,
+        groups: _startupProfile?.groups ?? _clientGroups,
+        query: _clientQuery,
+        onQuery: (value) => setState(() => _clientQuery = value),
+        demo: _demo,
+        onNew: !_demo && _canEdit ? _newClient : null,
+        onNewGroup: !_demo && _canEdit ? _newClientGroup : null,
+        review: (id) => _reviewRecord('clients', id),
+        onEdit: !_demo && _canEdit ? _editClient : null,
+        onDelete: !_demo && _canEdit ? _deleteClient : null,
+      ),
+      _Section.bulk => BulkBilling(
+        workspace: widget.workspace,
+        loadCachedCatalog: _startupProfile?.loadBillingCatalog,
+        statisticsEnabled: _useBillingStatistics,
+        onIssue: _canEdit && _connection.status == ConnectionStatus.linked
+            ? _issueBulk
+            : null,
+      ),
+      _Section.products => _Products(
+        products: _startupProfile?.products ?? _products,
+        query: _productQuery,
+        onQuery: (value) => setState(() => _productQuery = value),
+        onNew: !_demo && _canEdit ? () => _editProduct() : null,
+        onNewGroup: !_demo && _canEdit ? _newProductGroup : null,
+        onEdit: !_demo && _canEdit ? _editProduct : null,
+        onDelete: !_demo && _canEdit ? _deleteProduct : null,
+        review: (id) => _reviewRecord('products', id),
+      ),
+      _Section.drafts => _Drafts(
+        onNew: _canEdit ? _newDraft : null,
+        list: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextFormField(
+              initialValue: _draftQuery,
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                label: UiText('Buscar por cliente, CUIT/CUIL o ítem'),
+              ),
+              onChanged: (value) => setState(() => _draftQuery = value),
+            ),
+            const SizedBox(height: 12),
+            _draftList(),
+          ],
+        ),
+        demo: _demo,
+      ),
+      _Section.templates => _templateCategories(),
+      _Section.invoices => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_canEdit)
+            Center(
+              child: FilledButton.icon(
+                onPressed: _newDraft,
+                icon: const Icon(Icons.add),
+                label: const UiText('Nuevo comprobante'),
+              ),
+            ),
+          const SizedBox(height: 20),
+          InvoiceSearch(
+            key: ValueKey(_startupProfile?.cuit ?? _profiles?.activeProfile),
+            invoices: _startupProfile?.invoices ?? _issued,
+            onRefresh: _startupProfile != null
+                ? null
+                : _demo
+                ? _refreshIssued
+                : _refreshInvoicesNow,
+            credits: _credits,
+            onEmail:
+                _startupProfile == null &&
+                    _gmailLinked &&
+                    !_gmailBusy &&
+                    _connection.status == ConnectionStatus.linked
+                ? _offerInvoiceEmail
+                : null,
+            onPdf:
+                _startupProfile == null &&
+                    !_demo &&
+                    _connection.allowsEdits &&
+                    !_profileRequired
+                ? _showInvoicePdf
+                : null,
+            onCreditNote:
+                _startupProfile == null &&
+                    !_demo &&
+                    _connection.status == ConnectionStatus.linked
+                ? _creditFromInvoice
+                : null,
+          ),
+        ],
+      ),
+      _Section.settings => _Settings(
+        updatePanel: switch (widget.releaseUpdates) {
+          final updates? => ReleaseUpdatePanel(updates),
+          null => null,
+        },
+        demo: _demo,
+        demoMode: widget.demoMode,
+        modeToggle: widget.onDemoModeChanged == null
+            ? null
+            : SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const UiText('Modo demo'),
+                subtitle: const UiText(
+                  'Usá perfiles, certificados y servicios simulados.',
+                ),
+                value: widget.demoMode,
+                onChanged: _canSwitchMode ? _toggleDemo : null,
+              ),
+        preferences: Column(
+          children: [
+            DropdownButtonFormField<String>(
+              key: ValueKey(widget.language),
+              initialValue: widget.language,
+              decoration: const InputDecoration(label: UiText('Idioma')),
+              items: const [
+                DropdownMenuItem(value: 'es', child: UiText('Español')),
+                DropdownMenuItem(value: 'en', child: UiText('English')),
+              ],
+              onChanged: _savingConfiguration
+                  ? null
+                  : (value) => _changePreferences(language: value),
+            ),
+            if (widget.workspace is ConfigurableWorkspace &&
+                !_profileRequired &&
+                _connection.status == ConnectionStatus.linked)
+              SwitchListTile(
+                title: const UiText('Precio c/IVA'),
+                subtitle: const UiText(
+                  'Preferencia del catálogo. En comprobantes C se usa el precio final ingresado.',
+                ),
+                value: _priceIncludesVat,
+                onChanged: _savingConfiguration
+                    ? null
+                    : (value) => _changePreferences(priceIncludesVat: value),
+              ),
+            if (widget.workspace is ConfigurableWorkspace &&
+                !_profileRequired &&
+                _connection.status == ConnectionStatus.linked)
+              SwitchListTile(
+                title: const UiText('Mostrar SKU como código en comprobantes'),
+                value: _includeSkuOnInvoice,
+                onChanged: _savingConfiguration
+                    ? null
+                    : (value) => _changePreferences(includeSkuOnInvoice: value),
+              ),
+            if (_statisticsWorkspace != null &&
+                !_profileRequired &&
+                _connection.allowsEdits)
+              SwitchListTile(
+                title: const UiText(
+                  'Utilizar estadísticas para optimizar el uso',
+                ),
+                subtitle: const UiText(
+                  'Sugiere clientes y productos usando el historial de facturación de este perfil.',
+                ),
+                value: _useBillingStatistics,
+                onChanged: _savingConfiguration
+                    ? null
+                    : _changeBillingStatistics,
+              ),
+          ],
+        ),
+        syncPanel: _demo || _profileRequired || !_connection.allowsEdits
+            ? null
+            : _SyncPanel(
+                interval: _syncInterval,
+                syncing: _syncJob != null,
+                message: _syncMessage,
+                onChange: _setSyncInterval,
+                onSync: _syncNow,
+              ),
+        connection: _connection,
+        gmailPanel:
+            _gmailWorkspace != null &&
+                (_gmailLinked || _connection.status == ConnectionStatus.linked)
+            ? Column(
+                children: [
+                  const UiText('Gmail'),
+                  if (_gmailBusy) const LinearProgressIndicator(),
+                  if (_gmailSender case final sender?) ...[
+                    const UiText('Gmail vinculado'),
+                    CopyableText(child: Text(sender)),
+                  ],
+                  TextButton(
+                    onPressed: _gmailBusy || _checking
+                        ? null
+                        : _changeGmailConnection,
+                    child: UiText(
+                      _gmailLinked ? 'Desvincular Gmail' : 'Configurar Gmail',
+                    ),
+                  ),
+                ],
+              )
+            : null,
+        googleAuthorization: switch (widget.workspace) {
+          GoogleBrowserAuthorization authorization =>
+            authorization.pendingGoogleAuthorization,
+          _ => null,
+        },
+        checking: _checking,
+        configured: widget.workspace?.isConfigured ?? false,
+        onLink: () => _checkGoogle(
+          widget.workspace?.connect,
+          'Cuenta vinculada. Si la pestaña de Google sigue abierta, ya podés cerrarla.',
+        ),
+        onDisconnect: _gmailBusy
+            ? null
+            : () => _checkGoogle(widget.workspace?.disconnect),
+        onCopyDiagnostics: _diagnostics.enabled ? _copyDiagnostics : null,
+        onRemoveCertificate:
+            _diagnostics.enabled &&
+                !_profileRequired &&
+                !_checking &&
+                !_checkingArcaCertificate &&
+                !_removingCertificate &&
+                _connection.status == ConnectionStatus.linked
+            ? _removeArcaCertificate
+            : null,
+        onDownloadCertificate:
+            _canDownloadCertificate && _diagnostics.enabled && !_requiresSetup
+            ? _downloadArcaCertificate
+            : null,
+        canUseWorkspace: !_requiresSetup,
+        onSavePdfPreview: _savePdfPreview,
+        onConfigureInvoiceLogo: _configureInvoiceLogo,
+        onExportBackup: _exportingBackup || _maintainingCsv
+            ? null
+            : _exportDriveBackup,
+        onImportBackup: _exportingBackup || _maintainingCsv
+            ? null
+            : _importDriveBackup,
+        onClearLocalCsv:
+            _diagnostics.enabled &&
+                !_profileRequired &&
+                _connection.allowsEdits &&
+                !_exportingBackup &&
+                !_maintainingCsv
+            ? _clearLocalCsv
+            : null,
+        arcaCertificate: _arcaCertificate,
+        profileRequired: _profileRequired,
+        onChangeProfilePassword:
+            _profiles?.activeProfile != null &&
+                _connection.status == ConnectionStatus.linked &&
+                !_checking
+            ? () => _chooseProfile('change')
+            : null,
+        arcadePoint: _configuredArcadePoint,
+        onCheckArca: _checkArcaCertificate,
+        onConfigureArca: _configureArcaCertificate,
+        onEditIssuerDetails: _issuerDetailsConfigured == false
+            ? _editIssuerDetails
+            : null,
+        onCertificateRevocation: _showCertificateRevocation,
+      ),
+    };
+  }
+
+  Future<ArcaPointOfSaleSelection?> _selectPointOfSaleDetails(
+    List<ArcaPointOfSaleOption> addresses,
+    List<ArcaPointOfSaleOption> activities,
+  ) async {
+    if (!mounted) return null;
+    String? address;
+    String? activity;
+    return showDialog<ArcaPointOfSaleSelection>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const UiText('Crear punto de venta ARCAde'),
+          scrollable: true,
+          content: SizedBox(
+            width: 640,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _pointOptionField(
+                  'Domicilio',
+                  addresses,
+                  (value) => update(() => address = value),
+                ),
+                const SizedBox(height: 12),
+                _pointOptionField(
+                  'Actividad',
+                  activities,
+                  (value) => update(() => activity = value),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const UiText('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: address == null || activity == null
+                  ? null
+                  : () => Navigator.pop(context, (
+                      address: address!,
+                      activity: activity!,
+                    )),
+              child: const UiText('Crear en ARCA'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pointOptionField(
+    String label,
+    List<ArcaPointOfSaleOption> options,
+    ValueChanged<String?> onChanged,
+  ) => DropdownButtonFormField<String>(
+    isExpanded: true,
+    isDense: false,
+    itemHeight: null,
+    decoration: InputDecoration(label: UiText(label)),
+    items: [
+      for (final option in options)
+        DropdownMenuItem(
+          value: option.id,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: UiText(option.label, softWrap: true),
+          ),
+        ),
+    ],
+    onChanged: onChanged,
+  );
+
+  Future<void> _issueBulk(
+    List<BulkInvoice> invoices,
+    void Function(int index, String result) onIssued,
+  ) async {
+    final workspace = widget.workspace;
+    if (workspace == null || !_canEdit || _bulkIssuing || _foregroundIssuance)
+      return;
+    _bulkIssuing = true;
+    var issued = 0;
+    final emailable = <IssuedInvoice>[];
+    try {
+      await _syncJob;
+      if (!mounted) return;
+      final point = await workspace.arcadeBillingPoint();
+      final requiresVat = await workspace.invoicesRequireVat();
+      if (!mounted) return;
+      final prepared =
+          <
+            ({
+              BulkInvoice invoice,
+              InvoiceCDetails details,
+              String vatLabel,
+              String? vatReason,
+            })
+          >[];
+      for (final invoice in invoices) {
+        final client = invoice.draft.client;
+        final receiver = await workspace.invoiceReceiverDetails(client);
+        final vat = await workspace.invoiceCVat(client.taxId);
+        if (!mounted) return;
+        final selected =
+            vat.detected ??
+            vat.suggested ??
+            (client.taxId?.trim().isNotEmpty != true
+                ? vat.options.where((option) => option.id == 5).firstOrNull
+                : null);
+        if (selected == null) {
+          _notice(
+            '${client.name} · ${vat.manualSelectionReason ?? 'No se pudo determinar el IVA del receptor.'}',
+          );
+          return;
+        }
+        prepared.add((
+          invoice: invoice,
+          details: (
+            vatId: selected.id,
+            vatRate: null,
+            concept: invoice.dates.concept,
+            issuedOn: BillingPeriodSelection.format(invoice.dates.issuedOn),
+            period: invoice.dates.period,
+            receiverAddress: receiver.address,
+            saleTerms: invoice.saleTerms,
+          ),
+          vatLabel: selected.label,
+          vatReason: vat.manualSelectionReason,
+        ));
+      }
+      final rates = List<InvoiceVatRate?>.filled(prepared.length, null);
+      if (requiresVat) {
+        final selected = await showDialog<bool>(
+          context: context,
+          builder: (context) => StatefulBuilder(
+            builder: (context, update) => AlertDialog(
+              title: const UiText('Alícuota de IVA'),
+              scrollable: true,
+              content: SizedBox(
+                width: 520,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (index, row) in prepared.indexed) ...[
+                      Text(row.invoice.draft.client.name),
+                      InvoiceVatRateField(
+                        onChanged: (rate) => update(() => rates[index] = rate),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const UiText('Volver'),
+                ),
+                FilledButton(
+                  onPressed: rates.contains(null)
+                      ? null
+                      : () => Navigator.pop(context, true),
+                  child: const UiText('Continuar'),
+                ),
+              ],
+            ),
+          ),
+        );
+        if (!mounted || selected != true) return;
+      }
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const UiText('Confirmar lote en producción'),
+          scrollable: true,
+          content: SizedBox(
+            width: 520,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                UiText(
+                  'Punto de venta ARCAde · ${point.toString().padLeft(5, '0')}',
+                ),
+                for (final (index, row) in prepared.indexed) ...[
+                  const Divider(),
+                  CopyableText(
+                    child: Text(
+                      '${row.invoice.draft.client.name} · ${(rates[index]?.amounts(row.invoice.draft, inclusive: _priceIncludesVat).total ?? row.invoice.draft.subtotal).display}',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  if (row.invoice.draft.client.taxId case final taxId?)
+                    CopyableText(child: Text(taxId)),
+                  if (row.details.receiverAddress.isNotEmpty)
+                    CopyableText(child: Text(row.details.receiverAddress)),
+                  if (requiresVat)
+                    UiText(
+                      invoiceIssueLabel(
+                        regularInvoiceClass(row.details.vatId) == 'A' ? 1 : 6,
+                      ),
+                    ),
+                  UiText(row.vatLabel),
+                  if (row.vatReason case final reason?)
+                    CopyableText(child: UiText(reason)),
+                  UiText(row.details.saleTerms),
+                  UiText(switch (row.details.concept) {
+                    2 => 'Servicios',
+                    3 => 'Productos y servicios',
+                    _ => 'Productos',
+                  }),
+                  _bulkReviewDate('Fecha de emisión', row.details.issuedOn),
+                  if (row.details.period case final period?) ...[
+                    _bulkReviewDate('Desde', period.start),
+                    _bulkReviewDate('Hasta', period.end),
+                    _bulkReviewDate('Vencimiento de pago', period.paymentDue),
+                  ],
+                  for (final item in row.invoice.draft.items)
+                    CopyableText(
+                      child: Text(
+                        '${bulkQuantityLabel(item.quantity)} × ${item.description} · ${item.unitPrice.display}',
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const UiText('Volver'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const UiText('Confirmar y solicitar CAE'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+      for (final (index, row) in prepared.indexed) {
+        final result = await workspace.issueInvoiceC(row.invoice.draft, (
+          vatId: row.details.vatId,
+          vatRate: rates[index],
+          concept: row.details.concept,
+          issuedOn: row.details.issuedOn,
+          period: row.details.period,
+          receiverAddress: row.details.receiverAddress,
+          saleTerms: row.details.saleTerms,
+        ));
+        if (!mounted) break;
+        onIssued(index, result.message);
+        if (result.invoice case final invoice?) emailable.add(invoice);
+        issued++;
+      }
+    } on WorkspaceFailure catch (error) {
+      if (mounted) _notice(error.message);
+    } on ArcaProtocolException catch (error) {
+      if (mounted) _notice(error.message);
+    } on ArcaServiceException catch (error) {
+      if (mounted) _notice(error.toString());
+    } on Exception {
+      if (mounted) {
+        _notice(
+          'No se pudo completar la emisión. Revisá el registro de diagnóstico.',
+        );
+      }
+    } finally {
+      _bulkIssuing = false;
+      if (mounted && issued > 0) {
+        setState(_reloadLocal);
+        await _offerInvoiceEmail(emailable);
+        if (mounted) unawaited(_syncNow());
+      }
+    }
+  }
+
+  Widget _bulkReviewDate(String label, String date) => Row(
+    children: [
+      UiText(label),
+      CopyableText(
+        child: Text(
+          ' · ${date.substring(6)}/${date.substring(4, 6)}/${date.substring(0, 4)}',
+        ),
+      ),
+    ],
+  );
+
+  Future<void> _billDraft(InvoiceDraft draft) async {
+    final workspace = widget.workspace;
+    if (workspace == null || !_canEdit || _issuing.contains(draft)) return;
+    setState(() => _issuing.add(draft));
+    try {
+      final result = await _issueInvoiceC(workspace, draft);
+      if (mounted && result != null) await _showIssuedInvoice(result);
+    } finally {
+      if (mounted) setState(() => _issuing.remove(draft));
+    }
+  }
+
+  Future<void> _showIssuedInvoice(InvoiceIssueResult result) async {
+    setState(() {
+      _reloadLocal();
+      _section = _Section.invoices;
+    });
+    _notice(result.message);
+    final workspace = widget.workspace;
+    if (workspace != null) {
+      setState(() {
+        _issued = _track(workspace.cachedInvoices());
+        _credits = _track(workspace.creditBalances());
+      });
+    } else {
+      _refreshIssued();
+    }
+    if (result.invoice case final invoice?) {
+      await _offerInvoiceEmail([invoice]);
+    }
+    if (mounted && workspace != null) unawaited(_syncNow());
+  }
+
+  Widget _draftList() {
+    return FutureBuilder<List<InvoiceDraft>>(
+      future: _startupProfile?.drafts ?? _drafts,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const _Notice(
+            icon: Icons.error_outline,
+            title: 'No se pudieron cargar los borradores',
+          );
+        }
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final drafts = _demo
+            ? snapshot.data!
+                  .where((draft) => !_demoIssuance.isAuthorized(draft))
+                  .toList()
+            : snapshot.data!;
+        final query = _draftQuery.trim();
+        final matches = query.isEmpty
+            ? drafts
+            : drafts
+                  .where(
+                    (draft) =>
+                        matchesSearch(query, [
+                          draft.client.name,
+                          draft.client.taxId,
+                          for (final item in draft.items) item.description,
+                        ]) ||
+                        matchesTaxId(query, draft.client.taxId),
+                  )
+                  .toList();
+        if (query.isNotEmpty && matches.isEmpty) {
+          return const UiText(
+            'No hay borradores que coincidan con la búsqueda.',
+          );
+        }
+        if (drafts.isEmpty) {
+          return const _Notice(
+            icon: Icons.receipt_long_outlined,
+            title: 'Todavía no hay borradores',
+            description: 'Los borradores que prepares aparecerán acá.',
+          );
+        }
+        return Column(
+          children: [
+            for (final draft in matches)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Card(
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    title: CopyableText(
+                      child: Text(
+                        draft.items.map((item) => item.description).join(', '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        CopyableText(
+                          child: Text(
+                            draft.creditNoteFor == null
+                                ? draft.client.name
+                                : '${draft.client.name} · Nota de crédito',
+                          ),
+                        ),
+                        Wrap(
+                          children: [
+                            TextButton(
+                              onPressed: _canEdit
+                                  ? () => _newDraft(draft)
+                                  : null,
+                              child: const UiText('Editar'),
+                            ),
+                            TextButton(
+                              onPressed: _canEdit
+                                  ? () => _deleteDraft(draft)
+                                  : null,
+                              child: const UiText('Eliminar'),
+                            ),
+                          ],
+                        ),
+                        if (_demo)
+                          TextButton(
+                            onPressed: _issuing.contains(draft)
+                                ? null
+                                : () => _issueDemo(draft),
+                            child: const UiText('Simular emisión'),
+                          )
+                        else if (_connection.status == ConnectionStatus.linked)
+                          TextButton(
+                            onPressed: _canEdit && !_issuing.contains(draft)
+                                ? () => _billDraft(draft)
+                                : null,
+                            child: const UiText('Facturar'),
+                          ),
+                      ],
+                    ),
+                    trailing: CopyableText(
+                      child: Text(
+                        draft.subtotal.display,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+extension on ConnectionStatus {
+  String get label => switch (this) {
+    ConnectionStatus.unlinked => 'Sin vincular',
+    ConnectionStatus.linked => 'Vinculada',
+    ConnectionStatus.offline => 'Sin conexión',
+    ConnectionStatus.blocked => 'Acceso bloqueado',
+  };
+}
+
+class _WorkspaceNavigation extends StatelessWidget {
+  const _WorkspaceNavigation({
+    required this.selected,
+    required this.expanded,
+    required this.onSelect,
+    required this.onExpand,
+  });
+
+  final _Section selected;
+  final bool expanded;
+  final ValueChanged<_Section> onSelect;
+  final VoidCallback onExpand;
+
+  static const _primary = [
+    _Section.clients,
+    _Section.invoices,
+    _Section.settings,
+  ];
+  static const _secondary = [
+    _Section.drafts,
+    _Section.products,
+    _Section.bulk,
+    _Section.templates,
+  ];
+
+  Widget _destination(BuildContext context, _Section section) {
+    final theme = Theme.of(context);
+    final active = selected == section;
+    final foreground = active
+        ? theme.colorScheme.primary
+        : theme.colorScheme.onSurfaceVariant;
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: active,
+        child: InkWell(
+          onTap: () => onSelect(section),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 9),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: active
+                        ? theme.colorScheme.primaryContainer
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 4,
+                    ),
+                    child: Icon(section.icon, size: 21, color: foreground),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                UiText(
+                  section.label,
+                  textAlign: TextAlign.center,
+                  maxLines: section == _Section.bulk ? 2 : 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: foreground,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: colors.surfaceContainerLow,
+      child: SafeArea(
+        top: false,
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (expanded) ...[
+                  Row(
+                    children: [
+                      for (final section in _secondary)
+                        _destination(context, section),
+                    ],
+                  ),
+                  const Divider(height: 1),
+                ],
+                Row(
+                  children: [
+                    for (final section in _primary)
+                      _destination(context, section),
+                    IconButton(
+                      tooltip: uiWords(
+                        context,
+                        expanded ? 'Ocultar opciones' : 'Más opciones',
+                      ),
+                      onPressed: onExpand,
+                      icon: Icon(
+                        expanded
+                            ? Icons.keyboard_arrow_down
+                            : Icons.keyboard_arrow_up,
+                      ),
+                      color: _secondary.contains(selected)
+                          ? colors.primary
+                          : null,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Clients extends StatelessWidget {
+  const _Clients({
+    required this.clients,
+    required this.groups,
+    required this.demo,
+    required this.query,
+    required this.onQuery,
+    this.onNew,
+    this.onNewGroup,
+    this.onEdit,
+    this.onDelete,
+    required this.review,
+  });
+
+  final Future<List<Client>> clients;
+  final Future<List<List<String>>> groups;
+  final bool demo;
+  final String query;
+  final ValueChanged<String> onQuery;
+  final VoidCallback? onNew;
+  final VoidCallback? onNewGroup;
+  final VoidCallback? Function(String id) review;
+  final ValueChanged<Client>? onEdit;
+  final ValueChanged<Client>? onDelete;
+
+  bool _samePath(List<String> left, List<String> right) =>
+      left.length == right.length &&
+      left.indexed.every((entry) => entry.$2 == right[entry.$1]);
+
+  List<Widget> _list(
+    BuildContext context,
+    List<Client> clients,
+    List<List<String>> groups,
+    List<String> parent,
+  ) => [
+    for (final group in groups)
+      if (group.length == parent.length + 1 &&
+          _samePath(group.take(parent.length).toList(), parent))
+        ExpansionTile(
+          key: PageStorageKey(jsonEncode(group)),
+          leading: const Icon(Icons.folder_outlined),
+          title: Text(group.last),
+          childrenPadding: const EdgeInsets.only(left: 12),
+          children: _list(context, clients, groups, group),
+        ),
+    for (final client in clients)
+      if (query.trim().isNotEmpty || _samePath(client.group, parent))
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.person_outline),
+            title: Row(
+              children: [
+                Expanded(child: CopyableText(child: Text(client.name))),
+                if (review(client.id) case final onReview?)
+                  CatalogConflictButton(onReview),
+              ],
+            ),
+            subtitle: CopyableText(
+              child: Text(
+                [
+                  client.taxId,
+                  client.email,
+                  client.mobile,
+                  if (query.trim().isNotEmpty && client.group.isNotEmpty)
+                    client.group.join(' / '),
+                ].nonNulls.join(' · '),
+              ),
+            ),
+            trailing: onEdit == null
+                ? null
+                : PopupMenuButton<String>(
+                    tooltip: uiWords(context, 'Opciones de ${client.name}'),
+                    onSelected: (value) {
+                      if (value == 'edit') {
+                        onEdit?.call(client);
+                      } else {
+                        onDelete?.call(client);
+                      }
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'edit', child: UiText('Editar')),
+                      PopupMenuItem(value: 'delete', child: UiText('Eliminar')),
+                    ],
+                  ),
+          ),
+        ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (onNew != null || onNewGroup != null) ...[
+          Center(
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (onNew != null)
+                  FilledButton.icon(
+                    onPressed: onNew,
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                    ),
+                    icon: const Icon(Icons.add),
+                    label: const UiText('Nuevo cliente'),
+                  ),
+                if (onNewGroup != null)
+                  OutlinedButton.icon(
+                    onPressed: onNewGroup,
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                    ),
+                    icon: const Icon(Icons.create_new_folder_outlined),
+                    label: const UiText('Nuevo grupo'),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        TextFormField(
+          initialValue: query,
+          decoration: const InputDecoration(
+            prefixIcon: Icon(Icons.search),
+            label: UiText('Buscar por nombre, CUIT/CUIL, contacto o grupo'),
+          ),
+          onChanged: onQuery,
+        ),
+        const SizedBox(height: 12),
+        FutureBuilder<List<Client>>(
+          future: clients,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return const _Notice(
+                icon: Icons.error_outline,
+                title: 'No se pudieron cargar los clientes.',
+              );
+            }
+            final data = snapshot.data;
+            if (data == null) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            return FutureBuilder<List<List<String>>>(
+              future: groups,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return const _Notice(
+                    icon: Icons.error_outline,
+                    title: 'No se pudieron cargar los grupos.',
+                  );
+                }
+                final paths = snapshot.data;
+                if (paths == null)
+                  return const Center(child: CircularProgressIndicator());
+                if (data.isEmpty && paths.isEmpty) {
+                  return const _Notice(
+                    icon: Icons.people_outline,
+                    title: 'Todavía no hay clientes',
+                  );
+                }
+                if (query.trim().isNotEmpty) {
+                  final matches = data
+                      .where(
+                        (client) =>
+                            matchesSearch(query, [
+                              client.name,
+                              client.taxId,
+                              client.email,
+                              client.mobile,
+                              ...client.group,
+                            ]) ||
+                            matchesTaxId(query, client.taxId),
+                      )
+                      .toList();
+                  if (matches.isEmpty)
+                    return const UiText(
+                      'No hay clientes que coincidan con la búsqueda.',
+                    );
+                  return Column(
+                    children: _list(context, matches, const [], const []),
+                  );
+                }
+                return Column(children: _list(context, data, paths, const []));
+              },
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _Products extends StatelessWidget {
+  const _Products({
+    required this.products,
+    required this.query,
+    required this.onQuery,
+    this.onNew,
+    this.onNewGroup,
+    this.onEdit,
+    this.onDelete,
+    required this.review,
+  });
+
+  final Future<List<Product>> products;
+  final String query;
+  final ValueChanged<String> onQuery;
+  final VoidCallback? onNew;
+  final VoidCallback? onNewGroup;
+  final VoidCallback? Function(String id) review;
+  final ValueChanged<Product>? onEdit;
+  final ValueChanged<Product>? onDelete;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (onNew != null)
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.icon(
+              onPressed: onNew,
+              icon: const Icon(Icons.add),
+              label: const UiText('Nuevo producto'),
+            ),
+            if (onNewGroup != null)
+              OutlinedButton(
+                onPressed: onNewGroup,
+                child: const UiText('Nuevo grupo de productos'),
+              ),
+          ],
+        ),
+      const SizedBox(height: 12),
+      TextFormField(
+        initialValue: query,
+        onChanged: onQuery,
+        decoration: const InputDecoration(
+          prefixIcon: Icon(Icons.search),
+          label: UiText('Buscar por descripción o SKU'),
+        ),
+      ),
+      const SizedBox(height: 12),
+      FutureBuilder<List<Product>>(
+        future: products,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            final error = snapshot.error;
+            return Center(
+              child: Text(
+                error is WorkspaceFailure
+                    ? error.message
+                    : 'No se pudo sincronizar el catálogo de productos.',
+              ),
+            );
+          }
+          if (!snapshot.hasData) return const LinearProgressIndicator();
+          final matches =
+              snapshot.requireData
+                  .where(
+                    (product) => matchesSearch(query, [
+                      product.description,
+                      product.sku,
+                      product.groupName,
+                    ]),
+                  )
+                  .toList()
+                ..sort(
+                  (a, b) => a.description.toLowerCase().compareTo(
+                    b.description.toLowerCase(),
+                  ),
+                );
+          if (matches.isEmpty)
+            return const Center(
+              child: UiText('No hay productos para mostrar.'),
+            );
+          return Column(
+            children: [
+              for (final product in matches)
+                RecordCard(
+                  key: ValueKey(product.id),
+                  child: ListTile(
+                    title: Row(
+                      children: [
+                        Expanded(
+                          child: CopyableText(child: Text(product.description)),
+                        ),
+                        if (review(product.id.toString()) case final onReview?)
+                          CatalogConflictButton(onReview),
+                      ],
+                    ),
+                    subtitle: CopyableText(
+                      child: Text(
+                        [
+                          if (product.groupName case final group?) group,
+                          if (product.sku case final sku?) sku,
+                          '${product.unitPrice.display} ARS',
+                        ].join(' · '),
+                      ),
+                    ),
+                    trailing: onEdit == null && onDelete == null
+                        ? null
+                        : PopupMenuButton<bool>(
+                            tooltip: uiWords(context, 'Opciones del producto'),
+                            onSelected: (edit) => edit
+                                ? onEdit?.call(product)
+                                : onDelete?.call(product),
+                            itemBuilder: (_) => [
+                              if (onEdit != null)
+                                const PopupMenuItem(
+                                  value: true,
+                                  child: UiText('Editar'),
+                                ),
+                              if (onDelete != null)
+                                const PopupMenuItem(
+                                  value: false,
+                                  child: UiText('Eliminar'),
+                                ),
+                            ],
+                          ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    ],
+  );
+}
+
+class _ProductDialog extends StatefulWidget {
+  const _ProductDialog(
+    this.product, {
+    required this.priceIncludesVat,
+    required this.groups,
+  });
+  final Map<String, String> groups;
+  final bool priceIncludesVat;
+  final Product? product;
+
+  @override
+  State<_ProductDialog> createState() => _ProductDialogState();
+}
+
+class _ProductDialogState extends State<_ProductDialog> {
+  final _form = GlobalKey<FormState>();
+  String _description = '';
+  String? _sku;
+  Money? _price;
+  String? _groupId;
+
+  @override
+  Widget build(BuildContext context) {
+    final product = widget.product;
+    return AlertDialog(
+      title: UiText(product == null ? 'Nuevo producto' : 'Editar producto'),
+      scrollable: true,
+      content: Form(
+        key: _form,
+        child: SizedBox(
+          width: 390,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                autofocus: true,
+                initialValue: product?.description,
+                maxLength: 100,
+                decoration: const InputDecoration(label: UiText('Descripción')),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Ingresá una descripción.'
+                    : null,
+                onSaved: (value) => _description = value!.trim(),
+              ),
+              TextFormField(
+                initialValue: product?.sku,
+                decoration: const InputDecoration(
+                  label: UiText('SKU (opcional)'),
+                ),
+                onSaved: (value) {
+                  final code = value?.trim();
+                  _sku = code == null || code.isEmpty ? null : code;
+                },
+              ),
+              if (widget.groups.isNotEmpty)
+                DropdownButtonFormField<String>(
+                  initialValue: widget.groups.containsKey(product?.groupId)
+                      ? product!.groupId
+                      : '',
+                  isExpanded: true,
+                  decoration: const InputDecoration(label: UiText('Grupo')),
+                  items: [
+                    const DropdownMenuItem(
+                      value: '',
+                      child: UiText('Sin grupo'),
+                    ),
+                    for (final group in widget.groups.entries)
+                      DropdownMenuItem(
+                        value: group.key,
+                        child: Text(
+                          group.value,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (_) {},
+                  onSaved: (value) => _groupId = value == '' ? null : value,
+                ),
+              const SizedBox(height: 12),
+              TextFormField(
+                initialValue: product?.unitPrice.display.replaceFirst(
+                  r'$ ',
+                  '',
+                ),
+                decoration: InputDecoration(
+                  label: UiText(
+                    widget.priceIncludesVat
+                        ? 'Precio unitario con IVA (ARS)'
+                        : 'Precio unitario (ARS)',
+                  ),
+                ),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                validator: (value) => Money.tryParse(value ?? '') == null
+                    ? 'Ingresá un precio válido.'
+                    : null,
+                onSaved: (value) => _price = Money.tryParse(value!),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const UiText('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final form = _form.currentState!;
+            if (!form.validate()) return;
+            form.save();
+            Navigator.pop(context, (
+              description: _description,
+              price: _price!,
+              sku: _sku,
+              groupId: _groupId,
+            ));
+          },
+          child: const UiText('Guardar producto'),
+        ),
+      ],
+    );
+  }
+}
+
+class _Drafts extends StatelessWidget {
+  const _Drafts({required this.onNew, required this.list, required this.demo});
+  final VoidCallback? onNew;
+  final Widget list;
+  final bool demo;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (onNew != null) ...[
+          Center(
+            child: FilledButton.icon(
+              onPressed: onNew,
+              icon: const Icon(Icons.add),
+              label: const UiText('Nuevo borrador'),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        UiText(
+          demo
+              ? 'Los borradores de demostración se conservan durante esta sesión.'
+              : 'Los borradores quedan guardados en este dispositivo.',
+        ),
+        const SizedBox(height: 20),
+        list,
+      ],
+    );
+  }
+}
+
+class _SyncPanel extends StatefulWidget {
+  const _SyncPanel({
+    required this.interval,
+    required this.syncing,
+    required this.message,
+    required this.onChange,
+    required this.onSync,
+  });
+
+  final SyncInterval interval;
+  final bool syncing;
+  final String? message;
+  final ValueChanged<SyncInterval> onChange;
+  final VoidCallback onSync;
+
+  @override
+  State<_SyncPanel> createState() => _SyncPanelState();
+}
+
+class _SyncPanelState extends State<_SyncPanel> {
+  late final _amount = TextEditingController(text: '${widget.interval.amount}');
+  late var _unit = widget.interval.unit;
+
+  @override
+  void didUpdateWidget(covariant _SyncPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.interval != widget.interval) {
+      final amount = '${widget.interval.amount}';
+      if (_amount.text != amount) _amount.text = amount;
+      _unit = widget.interval.unit;
+    }
+  }
+
+  void _save() {
+    final amount = int.tryParse(_amount.text);
+    if (amount == null || amount < 1) return;
+    final interval = (amount: amount, unit: _unit);
+    if (interval != widget.interval) widget.onChange(interval);
+  }
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      UiText('Sincronización', style: Theme.of(context).textTheme.titleLarge),
+      const SizedBox(height: 12),
+      const UiText('Sincronizar cada'),
+      const SizedBox(height: 8),
+      Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _amount,
+              decoration: const InputDecoration(
+                label: UiText('Cantidad'),
+                counterText: '',
+              ),
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              onChanged: (_) => _save(),
+              onSubmitted: (_) => _save(),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: DropdownButtonFormField<SyncUnit>(
+              key: ValueKey(widget.interval.unit),
+              initialValue: _unit,
+              isExpanded: true,
+              decoration: const InputDecoration(label: UiText('Unidad')),
+              items: [
+                for (final unit in SyncUnit.values)
+                  DropdownMenuItem(value: unit, child: UiText(unit.label)),
+              ],
+              onChanged: (value) {
+                if (value == null) return;
+                setState(() => _unit = value);
+                _save();
+              },
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      FilledButton.tonalIcon(
+        onPressed: widget.syncing
+            ? null
+            : () {
+                _save();
+                widget.onSync();
+              },
+        icon: const Icon(Icons.sync),
+        label: UiText(widget.syncing ? 'Sincronizando…' : 'Sincronizar ahora'),
+      ),
+      if (widget.syncing) const LinearProgressIndicator(),
+      if (widget.message case final message?)
+        UiText(message, textAlign: TextAlign.center),
+    ],
+  );
+}
+
+class _Settings extends StatelessWidget {
+  const _Settings({
+    required this.updatePanel,
+    required this.syncPanel,
+    required this.gmailPanel,
+    required this.googleAuthorization,
+    required this.preferences,
+    required this.demo,
+    required this.demoMode,
+    required this.modeToggle,
+    required this.connection,
+    required this.checking,
+    required this.configured,
+    required this.onLink,
+    required this.onDisconnect,
+    required this.onCopyDiagnostics,
+    required this.onDownloadCertificate,
+    required this.onRemoveCertificate,
+    required this.onExportBackup,
+    required this.onImportBackup,
+    required this.onClearLocalCsv,
+    required this.onSavePdfPreview,
+    required this.onConfigureInvoiceLogo,
+    required this.canUseWorkspace,
+    required this.arcaCertificate,
+    required this.profileRequired,
+    required this.onChangeProfilePassword,
+    required this.arcadePoint,
+    required this.onCheckArca,
+    required this.onConfigureArca,
+    required this.onEditIssuerDetails,
+    required this.onCertificateRevocation,
+  });
+
+  final Widget? updatePanel;
+  final Widget? syncPanel;
+  final Widget? gmailPanel;
+  final ValueListenable<Uri?>? googleAuthorization;
+  final Widget preferences;
+  final Widget? modeToggle;
+  final bool demo;
+  final bool demoMode;
+  final WorkspaceConnection connection;
+  final bool checking;
+  final bool configured;
+  final VoidCallback onLink;
+  final VoidCallback? onDisconnect;
+  final VoidCallback? onCopyDiagnostics;
+  final VoidCallback? onDownloadCertificate;
+  final VoidCallback? onRemoveCertificate;
+  final VoidCallback? onExportBackup;
+  final VoidCallback? onImportBackup;
+  final VoidCallback? onClearLocalCsv;
+  final VoidCallback onSavePdfPreview;
+  final VoidCallback onConfigureInvoiceLogo;
+  final bool canUseWorkspace;
+  final Future<ArcaCertificateStatus?>? arcaCertificate;
+  final bool profileRequired;
+  final VoidCallback? onChangeProfilePassword;
+  final int? arcadePoint;
+  final VoidCallback onCheckArca;
+  final VoidCallback onConfigureArca;
+  final VoidCallback? onEditIssuerDetails;
+  final VoidCallback onCertificateRevocation;
+
+  Widget _panel(BuildContext context, Widget child, {double padding = 16}) {
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      color: colors.surfaceContainerHigh,
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(padding),
+        child: SizedBox(width: double.infinity, child: child),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ?updatePanel,
+        if (modeToggle case final toggle?) _panel(context, toggle),
+        if (onChangeProfilePassword != null ||
+            onCopyDiagnostics != null ||
+            onDownloadCertificate != null ||
+            onRemoveCertificate != null ||
+            onClearLocalCsv != null)
+          _panel(
+            context,
+            Wrap(
+              alignment: WrapAlignment.center,
+              children: [
+                if (onChangeProfilePassword case final change?)
+                  TextButton.icon(
+                    onPressed: change,
+                    icon: const Icon(Icons.lock_outline),
+                    label: const UiText('Cambiar contraseña del perfil'),
+                  ),
+                if (onCopyDiagnostics case final copy?)
+                  TextButton.icon(
+                    onPressed: copy,
+                    icon: const Icon(Icons.copy_outlined),
+                    label: const UiText('Copiar registro de diagnóstico'),
+                  ),
+                if (onDownloadCertificate case final download?)
+                  TextButton.icon(
+                    onPressed: download,
+                    icon: const Icon(Icons.download_outlined),
+                    label: const UiText('Descargar certificado y clave'),
+                  ),
+                if (onRemoveCertificate case final remove?)
+                  TextButton.icon(
+                    onPressed: remove,
+                    icon: const Icon(Icons.delete_outline),
+                    label: const UiText('Eliminar certificado de ARCA'),
+                  ),
+                if (onClearLocalCsv case final clear?)
+                  TextButton.icon(
+                    onPressed: clear,
+                    icon: const Icon(Icons.cleaning_services_outlined),
+                    label: const UiText('Limpiar datos locales'),
+                  ),
+              ],
+            ),
+          ),
+        if (demo)
+          _panel(
+            context,
+            const ListTile(
+              title: UiText(
+                'Cuenta de Google sin vincular',
+                textAlign: TextAlign.center,
+              ),
+              subtitle: UiText(
+                'En esta demo se trabaja con datos ficticios.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+            padding: 0,
+          )
+        else
+          _panel(
+            context,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                UiText(
+                  demoMode ? 'Google Drive simulado' : 'Google Drive',
+                  style: Theme.of(context).textTheme.titleLarge,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
+                CopyableText(
+                  child: UiText(
+                    connection.account == null
+                        ? connection.status.label
+                        : '${connection.status.label} · ${connection.account}',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+                if (connection.message case final message?)
+                  CopyableText(
+                    child: UiText(message, textAlign: TextAlign.center),
+                  ),
+                if (checking) ...[
+                  const SizedBox(height: 12),
+                  const LinearProgressIndicator(),
+                  const SizedBox(height: 8),
+                  const UiText(
+                    'Procesando la solicitud de Google…',
+                    textAlign: TextAlign.center,
+                  ),
+                ] else ...[
+                  const SizedBox(height: 12),
+                  if (!configured) ...[
+                    const UiText(
+                      'Esta compilación necesita la configuración OAuth de escritorio de ARCAde.',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 12,
+                    runSpacing: 8,
+                    children: [
+                      if (connection.status != ConnectionStatus.linked &&
+                          connection.status != ConnectionStatus.offline)
+                        FilledButton(
+                          onPressed: configured ? onLink : null,
+                          child: UiText(
+                            connection.account == null
+                                ? 'Vincular cuenta de Google'
+                                : 'Reconectar cuenta',
+                          ),
+                        ),
+                      if (connection.status == ConnectionStatus.linked &&
+                          !profileRequired) ...[
+                        OutlinedButton.icon(
+                          onPressed: onExportBackup,
+                          icon: const Icon(Icons.download_outlined),
+                          label: const UiText('Exportar respaldo ZIP'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: onImportBackup,
+                          icon: const Icon(Icons.upload_outlined),
+                          label: const UiText('Importar respaldo ZIP'),
+                        ),
+                      ],
+                      if (connection.canDisconnect)
+                        TextButton(
+                          onPressed: onDisconnect,
+                          child: const UiText(
+                            'Desvincular de este dispositivo',
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        if (googleAuthorization case final authorization?)
+          ValueListenableBuilder<Uri?>(
+            valueListenable: authorization,
+            builder: (context, url, _) => url == null
+                ? const SizedBox.shrink()
+                : _panel(
+                    context,
+                    Column(
+                      children: [
+                        const UiText(
+                          'Si el navegador no se abre, copiá el enlace y pegalo en otro navegador.',
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.copy),
+                          label: const UiText('Copiar enlace de Google'),
+                          onPressed: () async {
+                            await Clipboard.setData(
+                              ClipboardData(text: url.toString()),
+                            );
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: UiText('Enlace copiado'),
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+        if (gmailPanel case final gmail?) _panel(context, gmail),
+        if (profileRequired && connection.status == ConnectionStatus.linked)
+          _panel(
+            context,
+            const ListTile(
+              title: UiText(
+                'Elegí o creá un perfil',
+                textAlign: TextAlign.center,
+              ),
+              subtitle: UiText(
+                'Abrí el selector de Perfiles arriba a la izquierda.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+            padding: 0,
+          ),
+        if (!demo && !profileRequired && connection.allowsEdits) ...[
+          _panel(
+            context,
+            FutureBuilder<ArcaCertificateStatus?>(
+              future: arcaCertificate,
+              builder: (context, snapshot) {
+                final status = arcaCertificate == null ? null : snapshot.data;
+                final title = const UiText(
+                  'Certificado de ARCA',
+                  textAlign: TextAlign.center,
+                );
+                if (checking ||
+                    snapshot.connectionState == ConnectionState.waiting) {
+                  return ListTile(
+                    title: title,
+                    subtitle: const UiText(
+                      'Verificando el certificado…',
+                      textAlign: TextAlign.center,
+                    ),
+                  );
+                }
+                if (snapshot.hasError) {
+                  final error = snapshot.error;
+                  return ListTile(
+                    title: title,
+                    subtitle: UiText(
+                      error is WorkspaceFailure
+                          ? error.message
+                          : 'No se pudo verificar el certificado.',
+                      textAlign: TextAlign.center,
+                    ),
+                    onTap: onCheckArca,
+                  );
+                }
+                if (status != null &&
+                    status.expiresAt.isAfter(DateTime.now())) {
+                  final date = MaterialLocalizations.of(context)
+                      .formatShortDate(status.expiresAt);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      ListTile(
+                        title: title,
+                        subtitle: CopyableText(
+                          child: UiText(
+                            'Disponible para ${status.cuit} · Vence el $date'
+                            '${arcadePoint == null ? '' : ' · ARCAde ${arcadePoint.toString().padLeft(5, '0')}'}',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 8,
+                          children: [
+                            TextButton(
+                              onPressed: onCertificateRevocation,
+                              child: const UiText(
+                                'Cómo dar de baja un certificado',
+                              ),
+                            ),
+                            if (arcadePoint != null &&
+                                connection.status == ConnectionStatus.linked &&
+                                onEditIssuerDetails != null)
+                              TextButton(
+                                onPressed: onEditIssuerDetails,
+                                child: const UiText('Datos del emisor'),
+                              ),
+                            if (connection.status == ConnectionStatus.linked &&
+                                arcadePoint == null)
+                              TextButton(
+                                onPressed: onConfigureArca,
+                                child: const UiText('Configurar ARCA'),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                }
+                if (connection.status == ConnectionStatus.offline) {
+                  return ListTile(
+                    title: title,
+                    subtitle: const UiText(
+                      'Conectate a internet para recuperar o configurar el certificado.',
+                      textAlign: TextAlign.center,
+                    ),
+                  );
+                }
+                return ListTile(
+                  title: title,
+                  subtitle: const UiText(
+                    'Configurar ARCA',
+                    textAlign: TextAlign.center,
+                  ),
+
+                  onTap: onConfigureArca,
+                );
+              },
+            ),
+            padding: 0,
+          ),
+        ],
+        _panel(context, preferences),
+        if (syncPanel case final panel?) _panel(context, panel),
+        if (!demo &&
+            canUseWorkspace &&
+            connection.status == ConnectionStatus.linked)
+          _panel(
+            context,
+            Wrap(
+              alignment: WrapAlignment.center,
+              children: [
+                TextButton.icon(
+                  onPressed: onConfigureInvoiceLogo,
+                  icon: const Icon(Icons.image_outlined),
+                  label: const UiText('Logo del comprobante'),
+                ),
+                TextButton.icon(
+                  onPressed: onSavePdfPreview,
+                  icon: const Icon(Icons.picture_as_pdf_outlined),
+                  label: const UiText('Descargar PDF de ejemplo'),
+                ),
+              ],
+            ),
+          ),
+        _panel(
+          context,
+          Align(
+            alignment: Alignment.center,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+              ),
+              icon: const Icon(Icons.warning_amber_rounded),
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (context) => _DataRemovalGuide(demo: demoMode),
+              ),
+              label: const UiText('Cómo eliminar mis datos'),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DataRemovalGuide extends StatelessWidget {
+  const _DataRemovalGuide({required this.demo});
+
+  final bool demo;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      titlePadding: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      title: const ColoredBox(
+        color: Color(0xffb42318),
+        child: Padding(
+          padding: EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.warning_amber_rounded, color: Colors.white),
+              SizedBox(height: 8),
+              UiText(
+                'Peligro: eliminación manual de datos',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: CopyableText(
+            child: UiText(
+              demo
+                  ? 'Los perfiles y respaldos simulados están en la carpeta demo del almacenamiento de ARCAde. Para borrar toda la demo, cerrá ARCAde y eliminá esa carpeta.'
+                  : 'Datos ocultos. En Google Drive desde una computadora, verificá tu cuenta y abrí Configuración, Administrar aplicaciones, ARCAde y Opciones. Si aparece “Eliminar datos ocultos de la aplicación”, revisá el aviso de Google. Este paso elimina la configuración y los respaldos ocultos de forma definitiva.\n\n'
+                        'Copias locales. Revisá por separado los CSV, PDF y respaldos exportados de cada dispositivo. Conservar una copia recuperable permite regenerar los comprobantes. Borrar archivos no anula comprobantes autorizados por ARCA.',
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const UiText('Cerrar'),
+        ),
+      ],
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.label);
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => UiText(
+    label,
+    style: Theme.of(context).textTheme.headlineMedium
+        ?.copyWith(fontWeight: FontWeight.w800),
+  );
+}
+
+class _Notice extends StatelessWidget {
+  const _Notice({required this.icon, required this.title, this.description});
+  final IconData icon;
+  final String title;
+  final String? description;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, color: Theme.of(context).colorScheme.primary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  UiText(title, style: Theme.of(context).textTheme.titleMedium),
+                  if (description != null) ...[
+                    const SizedBox(height: 4),
+                    UiText(description!),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

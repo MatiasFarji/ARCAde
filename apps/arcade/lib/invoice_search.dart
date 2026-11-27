@@ -1,0 +1,454 @@
+import 'dart:async';
+
+import 'package:arca_client/arca_client.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'ui_words.dart';
+
+import 'invoice_index.dart';
+import 'record_card.dart';
+import 'workspace.dart';
+
+class InvoiceSearch extends StatelessWidget {
+  const InvoiceSearch({
+    super.key,
+    required this.invoices,
+    required this.onRefresh,
+    this.onPdf,
+    this.onEmail,
+    this.onCreditNote,
+    this.credits,
+  });
+
+  final Future<InvoiceIndex>? invoices;
+  final VoidCallback? onRefresh;
+  final ValueChanged<IssuedInvoice>? onPdf;
+  final Future<void> Function(List<IssuedInvoice>)? onEmail;
+  final ValueChanged<IssuedInvoice>? onCreditNote;
+  final Future<CreditBalanceSnapshot>? credits;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (invoices == null)
+        Center(child: _refreshButton())
+      else
+        FutureBuilder<InvoiceIndex>(
+          future: invoices,
+          builder: (context, snapshot) {
+            final refreshing = snapshot.connectionState != ConnectionState.done;
+            if (refreshing && !snapshot.hasData) {
+              return const LinearProgressIndicator();
+            }
+            if (!refreshing && snapshot.hasError) {
+              final error = snapshot.error;
+              return Column(
+                children: [
+                  _refreshButton(),
+                  UiText(
+                    error is WorkspaceFailure
+                        ? error.message
+                        : 'No se pudieron descargar los comprobantes.',
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              );
+            }
+            final index = snapshot.requireData;
+            return _InvoicePages(
+              index: index,
+              refreshing: refreshing,
+              refreshButton: _refreshButton(),
+              onPdf: onPdf,
+              onEmail: onEmail,
+              onCreditNote: onCreditNote,
+              credits: credits,
+            );
+          },
+        ),
+    ],
+  );
+  Widget _refreshButton() => TextButton.icon(
+    onPressed: onRefresh,
+    icon: const Icon(Icons.refresh),
+    label: const UiText('Actualizar facturas'),
+  );
+}
+
+class _InvoicePages extends StatefulWidget {
+  const _InvoicePages({
+    super.key,
+    required this.index,
+    required this.refreshing,
+    required this.refreshButton,
+    this.onPdf,
+    this.onEmail,
+    this.onCreditNote,
+    this.credits,
+  });
+
+  final InvoiceIndex index;
+  final bool refreshing;
+  final Widget refreshButton;
+  final ValueChanged<IssuedInvoice>? onPdf;
+  final Future<void> Function(List<IssuedInvoice>)? onEmail;
+  final ValueChanged<IssuedInvoice>? onCreditNote;
+  final Future<CreditBalanceSnapshot>? credits;
+
+  @override
+  State<_InvoicePages> createState() => _InvoicePagesState();
+}
+
+class _InvoicePagesState extends State<_InvoicePages> {
+  final _cursors = [0];
+  final _query = TextEditingController();
+  var _sort = InvoiceSort.number;
+  bool _ascending = false;
+  var _filter = InvoiceFilter();
+  bool _selectingEmail = false;
+  final _emailSelection = <String, IssuedInvoice>{};
+
+  bool _hasFiscalPdf(IssuedInvoice invoice) =>
+      !invoice.simulated &&
+      const {1, 3, 6, 8, 11, 13}.contains(invoice.id.documentType);
+
+  Future<void> _selectEmail() async {
+    final send = widget.onEmail;
+    if (send == null) return;
+    if (!_selectingEmail) {
+      setState(() => _selectingEmail = true);
+    } else if (_emailSelection.isNotEmpty) {
+      final selected = _emailSelection.values.toList();
+      setState(() {
+        _selectingEmail = false;
+        _emailSelection.clear();
+      });
+      await send(selected);
+    }
+  }
+
+  Timer? _debounce;
+  late Future<InvoicePage> _page = widget.index.page(_filter);
+
+  @override
+  void didUpdateWidget(covariant _InvoicePages oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onEmail == null) {
+      _selectingEmail = false;
+      _emailSelection.clear();
+    }
+    if (identical(oldWidget.index, widget.index)) return;
+    _cursors
+      ..clear()
+      ..add(0);
+    _page = widget.index.page(_filter);
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _query.dispose();
+    super.dispose();
+  }
+
+  void _filterChanged(String _) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 250), _applyFilters);
+  }
+
+  void _applyFilters() {
+    _debounce?.cancel();
+    _cursors
+      ..clear()
+      ..add(0);
+    _filter = InvoiceFilter(
+      query: _query.text,
+      sort: _sort == InvoiceSort.number && !_ascending ? null : _sort,
+      ascending: _ascending,
+    );
+    _loadPage();
+  }
+
+  void _loadPage() {
+    setState(() {
+      _page = widget.index.page(_filter, cursor: _cursors.last);
+      unawaited(_page.then<void>((_) {}, onError: (Object _, StackTrace _) {}));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (widget.index.offline)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 8),
+          child: UiText(
+            'Sin conexión a Google. Consultando la última copia local.',
+          ),
+        ),
+      Center(child: widget.refreshButton),
+      if (widget.refreshing) const LinearProgressIndicator(),
+      Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _query,
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                label: UiText('Buscar por número, cliente o CUIT/CUIL'),
+              ),
+              onChanged: _filterChanged,
+            ),
+          ),
+          if (widget.onEmail != null) ...[
+            IconButton(
+              tooltip: uiWords(context, 'Enviar comprobantes por email'),
+              icon: const Icon(Icons.email_outlined),
+              onPressed: _selectingEmail && _emailSelection.isEmpty
+                  ? null
+                  : _selectEmail,
+            ),
+            if (_selectingEmail)
+              IconButton(
+                tooltip: uiWords(context, 'Cancelar selección'),
+                icon: const Icon(Icons.close),
+                onPressed: () => setState(() {
+                  _selectingEmail = false;
+                  _emailSelection.clear();
+                }),
+              ),
+          ],
+        ],
+      ),
+      if (_selectingEmail)
+        Text(
+          _emailSelection.isEmpty
+              ? uiWords(context, 'Seleccioná los comprobantes para enviar.')
+              : '${uiWords(context, 'Comprobantes seleccionados')}: ${_emailSelection.length}',
+        ),
+      const SizedBox(height: 12),
+      Row(
+        children: [
+          Expanded(
+            child: DropdownButtonFormField<InvoiceSort>(
+              key: const ValueKey('invoice-sort'),
+              isExpanded: true,
+              initialValue: _sort,
+              decoration: const InputDecoration(label: UiText('Ordenar por')),
+              items: const [
+                DropdownMenuItem(
+                  value: InvoiceSort.number,
+                  child: UiText('Número'),
+                ),
+                DropdownMenuItem(
+                  value: InvoiceSort.date,
+                  child: UiText('Fecha'),
+                ),
+                DropdownMenuItem(
+                  value: InvoiceSort.amount,
+                  child: UiText('Monto'),
+                ),
+                DropdownMenuItem(
+                  value: InvoiceSort.name,
+                  child: UiText('Nombre'),
+                ),
+                DropdownMenuItem(
+                  value: InvoiceSort.taxId,
+                  child: UiText('CUIT/CUIL'),
+                ),
+              ],
+              onChanged: (value) {
+                _sort = value!;
+                _applyFilters();
+              },
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: DropdownButtonFormField<bool>(
+              key: const ValueKey('invoice-sort-direction'),
+              isExpanded: true,
+              initialValue: _ascending,
+              decoration: const InputDecoration(label: UiText('Dirección')),
+              items: const [
+                DropdownMenuItem(
+                  value: false,
+                  child: UiText('Descendente', overflow: TextOverflow.ellipsis),
+                ),
+                DropdownMenuItem(
+                  value: true,
+                  child: UiText('Ascendente', overflow: TextOverflow.ellipsis),
+                ),
+              ],
+              onChanged: (value) {
+                _ascending = value!;
+                _applyFilters();
+              },
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      FutureBuilder<InvoicePage>(
+        future: _page,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const LinearProgressIndicator();
+          }
+          if (snapshot.hasError) {
+            final error = snapshot.error;
+            return UiText(
+              error is WorkspaceFailure
+                  ? error.message
+                  : 'No se pudo leer la copia local de comprobantes.',
+            );
+          }
+          final page = snapshot.requireData;
+          return FutureBuilder<CreditBalanceSnapshot>(
+            future: widget.credits,
+            builder: (context, creditSnapshot) => Column(
+              children: [
+                if (page.invoices.isEmpty)
+                  const UiText(
+                    'No hay comprobantes que coincidan con la búsqueda.',
+                  ),
+                for (final invoice in page.invoices)
+                  RecordCard(
+                    key: ValueKey(invoice.key),
+                    child: ListTile(
+                      leading: _selectingEmail && _hasFiscalPdf(invoice)
+                          ? Checkbox(
+                              value: _emailSelection.containsKey(invoice.key),
+                              onChanged: (selected) => setState(() {
+                                if (selected == true) {
+                                  _emailSelection[invoice.key] = invoice;
+                                } else {
+                                  _emailSelection.remove(invoice.key);
+                                }
+                              }),
+                            )
+                          : null,
+                      title: CopyableText(child: Text(invoice.formattedNumber)),
+                      subtitle: CopyableText(
+                        child: Text(
+                          '${invoice.customer} · ${uiWords(context, _documentLabel(invoice.id.documentType))}'
+                          '${invoice.simulated ? ' · ${uiWords(context, 'Simulada')}' : ''}'
+                          '${_invoiceDetails(context, invoice)}',
+                        ),
+                      ),
+                      trailing: Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          CopyableText(child: Text(invoice.total.display)),
+                          if (widget.onPdf != null && _hasFiscalPdf(invoice))
+                            IconButton(
+                              tooltip: uiWords(context, 'Ver o descargar PDF'),
+                              icon: const Icon(Icons.picture_as_pdf_outlined),
+                              onPressed: () => widget.onPdf!(invoice),
+                            ),
+                          if (widget.onCreditNote != null &&
+                              creditSnapshot.connectionState ==
+                                  ConnectionState.done &&
+                              _canCredit(invoice, creditSnapshot.data))
+                            IconButton(
+                              tooltip: uiWords(
+                                context,
+                                'Generar nota de crédito',
+                              ),
+                              icon: const Icon(
+                                Icons.assignment_return_outlined,
+                              ),
+                              onPressed: () => widget.onCreditNote!(invoice),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (_cursors.length > 1 || page.nextCursor != null)
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      TextButton(
+                        onPressed: _cursors.length == 1
+                            ? null
+                            : () {
+                                _cursors.removeLast();
+                                _loadPage();
+                              },
+                        child: const UiText('Anterior'),
+                      ),
+                      UiText('Página ${_cursors.length}'),
+                      TextButton(
+                        onPressed: switch (page.nextCursor) {
+                          final cursor? => () {
+                            _cursors.add(cursor);
+                            _loadPage();
+                          },
+                          null => null,
+                        },
+                        child: const UiText('Siguiente'),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    ],
+  );
+
+  String _invoiceDetails(BuildContext context, IssuedInvoice invoice) {
+    final date = invoice.issuedAt;
+    final local = date?.toUtc().subtract(const Duration(hours: 3));
+    final taxId = invoice.receiverTaxId?.trim() ?? '';
+    return [
+      if (local != null)
+        MaterialLocalizations.of(context).formatShortDate(local),
+      if (taxId.isNotEmpty) taxId,
+    ].map((value) => ' · $value').join();
+  }
+
+  bool _canCredit(IssuedInvoice invoice, CreditBalanceSnapshot? snapshot) {
+    if (snapshot == null ||
+        invoice.simulated ||
+        !snapshot.invoiceTypes.contains(invoice.id.documentType) ||
+        invoice.id.issuer != snapshot.issuer) {
+      return false;
+    }
+    final reference = (
+      documentType: invoice.id.documentType,
+      pointOfSale: invoice.id.pointOfSale,
+      number: invoice.id.number,
+    );
+    final credited = snapshot.totals[reference];
+    if (credited == null && snapshot.totals.containsKey(reference)) {
+      return false;
+    }
+    return (credited ?? BigInt.zero) < invoice.total.cents;
+  }
+}
+
+String _documentLabel(int type) => switch (type) {
+  1 => 'Factura A',
+  3 => 'Nota de crédito A',
+  6 => 'Factura B',
+  8 => 'Nota de crédito B',
+  11 => 'Factura C',
+  13 => 'Nota de crédito C',
+  19 => 'Factura E',
+  21 => 'Nota de crédito E',
+  51 => 'Factura M',
+  53 => 'Nota de crédito M',
+  195 => 'Factura T',
+  197 => 'Nota de crédito T',
+  201 => 'Factura de Crédito Electrónica A',
+  203 => 'Nota de crédito electrónica MiPyME A',
+  206 => 'Factura de Crédito Electrónica B',
+  208 => 'Nota de crédito electrónica MiPyME B',
+  211 => 'Factura de Crédito Electrónica C',
+  213 => 'Nota de crédito electrónica MiPyME C',
+  _ => 'Tipo $type',
+};

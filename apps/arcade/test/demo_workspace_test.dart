@@ -1,0 +1,193 @@
+@TestOn('linux')
+library;
+
+import 'dart:io';
+
+import 'package:arcade/demo/demo_identity.dart';
+import 'package:arcade/google/google_workspace.dart';
+import 'package:arcade/invoice_index.dart';
+import 'package:arcade/platforms/linux/certificate_crypto.dart';
+import 'package:arcade/storage/json_backup.dart';
+import 'package:arcade/workspace.dart';
+import 'package:billing_domain/billing_domain.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'demo persists fiscal and Drive simulations and isolates profiles',
+    () async {
+      final root = await Directory.systemTemp.createTemp('arcade-demo-test-');
+      addTearDown(() => root.delete(recursive: true));
+      final normal = File(p.join(root.path, 'workspace', 'data.json'));
+      await normal.create(recursive: true);
+      await normal.writeAsString('production sentinel');
+      final demo = Directory(p.join(root.path, 'demo'));
+      final drive = Directory(p.join(demo.path, 'drive', 'demo'));
+      final httpOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      final browser = http.Client();
+      HttpOverrides.global = httpOverrides;
+      addTearDown(browser.close);
+      const cuit = '20100000017';
+      const another = '30100000012';
+      final messages = <String>[];
+
+      GoogleWorkspace workspace() => GoogleWorkspace.demo(
+        demoDirectory: () async => demo,
+        certificateCrypto: const LinuxCertificateCrypto(),
+        trace: messages.add,
+        launchBrowser: (url) async {
+          expect(url.host, '127.0.0.1');
+          final accountPage = await browser.get(url);
+          expect(accountPage.body, contains('Elegí la cuenta de demostración'));
+          final consent = await browser.get(
+            url.replace(queryParameters: {'step': 'permissions'}),
+          );
+          expect(consent.body, contains('ARCAde Demo'));
+          expect(consent.body, isNot(contains('type="password"')));
+          final post = http.Request('POST', url)
+            ..followRedirects = false
+            ..bodyFields = {'decision': 'allow'};
+          final redirect = await browser.send(post);
+          await redirect.stream.drain<void>();
+          expect(redirect.statusCode, 303);
+          final complete = await browser.get(
+            Uri.parse(redirect.headers['location']!),
+          );
+          expect(complete.statusCode, 200);
+          expect(complete.body, contains('Autorización simulada completada'));
+          return true;
+        },
+      );
+
+      var app = workspace();
+      expect((await app.restore()).status, ConnectionStatus.unlinked);
+      final linked = await app.connect().timeout(
+        const Duration(seconds: 12),
+        onTimeout: () => throw StateError(messages.join('\n')),
+      );
+      expect(linked.status, ConnectionStatus.linked);
+
+      await expectLater(
+        app.createProfile('20100000018', ''),
+        throwsA(isA<WorkspaceFailure>()),
+      );
+      expect(
+        (await app.createProfile(cuit, '')).status,
+        ConnectionStatus.linked,
+      );
+      expect(await app.checkArcaCertificate(), isNull);
+      await app.configureArcaCertificate(
+        cuit,
+        'demo',
+        selectPointOfSale: (addresses, activities) async =>
+            (address: addresses.single.id, activity: activities.single.id),
+        confirmIssuerDetails: (suggestion) async => suggestion,
+      );
+      expect(
+        (await app.checkArcaCertificate())?.cuit,
+        cuit,
+        reason: messages.join('\n'),
+      );
+      expect(await app.arcadeBillingPoint(), 1);
+      expect(await app.invoicesRequireVat(), false);
+      final receiver = (await app.padron!.findByTaxId(another)).single;
+      expect(receiver.name, demoName(another));
+      expect(
+        (await app.padron!.findByDni('10000001')).single.name,
+        demoName(cuit),
+      );
+      final client = Client(
+        id: receiver.id,
+        taxId: receiver.taxId,
+        name: receiver.name,
+        address: receiver.address,
+        email: 'client@example.invalid',
+      );
+      await app.addClient(client);
+      final draft = InvoiceDraft(
+        client: client,
+        description: 'Servicio de prueba',
+        quantity: Quantity.tryParse('1')!,
+        unitPrice: Money.tryParse('100')!,
+      );
+      await app.save(draft);
+      expect(await app.list(), hasLength(1));
+      final details = (
+        vatId: 1,
+        vatRate: null,
+        concept: 1,
+        issuedOn: DateTime.now()
+            .toIso8601String()
+            .substring(0, 10)
+            .replaceAll('-', ''),
+        period: null,
+        receiverAddress: receiver.address ?? '',
+        saleTerms: 'Contado',
+      );
+      final invoice = (await app.issueInvoiceC(draft, details)).invoice!;
+      expect(invoice.id.number, 1);
+      expect(invoice.id.documentType, 11);
+      expect((await app.invoicePdf(invoice)).length, greaterThan(100));
+      final creditDraft = await app.prepareCreditNote(invoice);
+      final credit = (await app.issueInvoiceC(creditDraft, details)).invoice!;
+      expect(credit.id.documentType, 13);
+      expect(
+        (await app.creditBalances()).totals.values,
+        contains(invoice.total.cents),
+      );
+      await app.configureGmail('sender@example.invalid');
+      await app.sendInvoiceEmail(
+        invoice,
+        address: client.email!,
+        subject: 'Demo',
+        body: 'Demo',
+      );
+      final backup = await app.exportDriveBackup();
+      expect(
+        () => readJsonBackup(backup, expectedCuit: cuit),
+        throwsA(isA<WorkspaceFailure>()),
+      );
+      expect(
+        readJsonBackup(backup, expectedCuit: cuit, demo: true)['invoices'],
+        hasLength(2),
+      );
+      await app.importDriveBackup(backup);
+      await app.createProfile(another, '');
+      expect(app.profiles, containsAll([cuit, another]));
+      expect(await app.clients(), isEmpty);
+      expect(await app.checkArcaCertificate(), isNull);
+      await app.configureArcaCertificate(
+        another,
+        'demo',
+        selectPointOfSale: (addresses, activities) async =>
+            (address: addresses.single.id, activity: activities.single.id),
+      );
+      expect((await app.checkArcaCertificate())?.cuit, another);
+      expect(await app.arcadeBillingPoint(), 2);
+      expect(await app.invoicesRequireVat(), true);
+      expect(
+        await app.driveInventory(),
+        contains((path: '/demo', folder: true)),
+      );
+      await app.switchProfile(cuit, '');
+      expect((await app.clients()).single.name, receiver.name);
+      await app.saveDefaultProfile(cuit);
+      await app.finishBackgroundWork();
+
+      app = workspace();
+      expect((await app.restore()).status, ConnectionStatus.linked);
+      await app.switchProfile(cuit, '');
+      expect((await app.checkArcaCertificate())?.cuit, cuit);
+      final page = await (await app.syncInvoices()).page(InvoiceFilter());
+      expect(page.invoices, hasLength(2));
+      expect(await normal.readAsString(), 'production sentinel');
+      expect(await File(p.join(drive.path, 'files.json')).exists(), isTrue);
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+}

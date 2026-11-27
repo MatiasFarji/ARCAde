@@ -1,0 +1,8 @@
+name: arcade_workspace
+publish_to: none
+environment:
+  sdk: ^3.14.0
+workspace:
+  - apps/arcade
+  - packages/billing_domain
+  - packages/arca_client

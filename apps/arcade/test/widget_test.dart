@@ -1,0 +1,2245 @@
+import 'dart:async';
+
+import 'package:arca_client/arca_client.dart';
+import 'package:arcade/arca_certificate_dialog.dart';
+import 'package:arcade/app_configuration.dart';
+import 'package:arcade/billing_statistics.dart';
+import 'package:arcade/email_templates.dart';
+import 'package:arcade/billing_period_fields.dart';
+import 'package:arcade/main.dart';
+import 'package:arcade/client_lookup.dart';
+import 'package:arcade/catalog_conflict_dialog.dart';
+import 'package:arcade/storage/catalog_sync.dart';
+import 'package:arcade/invoice_index.dart';
+import 'package:arcade/invoice_search.dart';
+import 'package:arcade/invoice_pdf.dart';
+import 'package:arcade/workspace.dart';
+import 'package:arcade/workspace_profiles.dart';
+import 'package:billing_domain/billing_domain.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+
+void main() {
+  testWidgets('combina campos elegidos de dos versiones de un cliente', (
+    tester,
+  ) async {
+    const id = '20100000017';
+    const conflict = CatalogConflict(
+      table: 'clients',
+      local: [id, 'Nombre local', id, '', 'local@example.com', '', ''],
+      localDeleted: false,
+      remote: [
+        [id, 'Nombre en Drive', id, '', 'drive@example.com', '', ''],
+      ],
+      base: 'revision',
+      modifiedAt: [],
+    );
+    CatalogConflictChoice? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async =>
+                  result = await showCatalogConflict(context, conflict),
+              child: const Text('Abrir revisión'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Abrir revisión'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Guardar versión elegida'),
+          )
+          .onPressed,
+      isNull,
+    );
+    final table = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(Table),
+    );
+    expect(table, findsOneWidget);
+    Finder value(String text) =>
+        find.descendant(of: table, matching: find.text(text));
+    expect(value('On this device'), findsOneWidget);
+    expect(value('In Drive'), findsOneWidget);
+    expect(value('Nombre en Drive'), findsOneWidget);
+    expect(value('local@example.com'), findsOneWidget);
+    await tester.tap(value('Nombre local'));
+    await tester.tap(value('drive@example.com'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Guardar versión elegida'));
+    await tester.pumpAndSettle();
+    expect(result?.row, [
+      id,
+      'Nombre local',
+      id,
+      '',
+      'drive@example.com',
+      '',
+      '',
+    ]);
+  });
+
+  testWidgets(
+    'compara una baja con los datos que siguen en Drive en pantalla chica',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 720));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      const row = [
+        '00000000-0000-7000-8000-000000000003',
+        'Producto de prueba',
+        '25.00',
+        'SKU-123',
+        '',
+      ];
+      const conflict = CatalogConflict(
+        table: 'products',
+        local: row,
+        localDeleted: true,
+        remote: [row],
+        base: 'revision',
+        modifiedAt: [],
+      );
+      CatalogConflictChoice? result;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async =>
+                    result = await showCatalogConflict(context, conflict),
+                child: const Text('Abrir revisión'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Abrir revisión'));
+      await tester.pumpAndSettle();
+      final table = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(Table),
+      );
+      Finder value(String text) =>
+          find.descendant(of: table, matching: find.text(text));
+      expect(value('Registro eliminado'), findsOneWidget);
+      expect(value('Producto de prueba'), findsOneWidget);
+      expect(value('25.00 ARS'), findsOneWidget);
+      expect(value('SKU-123'), findsOneWidget);
+      final keepDrive = find.byKey(const ValueKey(('keep', 1)));
+      await tester.ensureVisible(keepDrive);
+      await tester.pumpAndSettle();
+      await tester.tap(keepDrive);
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.check_circle), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Guardar versión elegida'),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      await tester.tap(find.text('Guardar versión elegida'));
+      await tester.pumpAndSettle();
+      expect(result?.row, row);
+    },
+  );
+
+  testWidgets(
+    'shows PDFs for credit notes A and B and hides fully credited invoices',
+    (tester) async {
+      IssuedInvoice? source;
+      final documents = [
+        for (final type in [1, 3, 6, 8])
+          IssuedInvoice(
+            id: FiscalRequestId(
+              issuer: '20100000017',
+              pointOfSale: 6,
+              documentType: type,
+              number: 1,
+            ),
+            cae: '12345678901234',
+            customer: 'Cliente de prueba',
+            total: Money.tryParse('10.00')!,
+          ),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: InvoiceSearch(
+              invoices: Future.value(DemoInvoiceIndex(documents)),
+              onRefresh: null,
+              onPdf: (_) {},
+              onCreditNote: (invoice) => source = invoice,
+              credits: Future.value((
+                issuer: '20100000017',
+                invoiceTypes: {1, 6},
+                totals: {
+                  (documentType: 1, pointOfSale: 6, number: 1): BigInt.from(
+                    1000,
+                  ),
+                },
+              )),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('View or download PDF'), findsNWidgets(4));
+      final eligible = find.byTooltip('Create credit note');
+      expect(eligible, findsOneWidget);
+      await tester.ensureVisible(eligible);
+      await tester.tap(eligible);
+      expect(source?.id.documentType, 6);
+    },
+  );
+
+  testWidgets(
+    'preselecciona clientes y copia celdas por grupo o a todo el lote',
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 850);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final workspace = _TestBulkWorkspace()..sender = 'sender@example.com';
+      for (final client in [
+        const Client(
+          id: 'a',
+          name: 'Alicia',
+          email: 'alicia@example.com',
+          address: 'Calle Uno 123',
+          group: ['Grupo A'],
+        ),
+        const Client(
+          id: 'b',
+          name: 'Bruno',
+          email: 'bruno@example.com',
+          group: ['Grupo A'],
+        ),
+        const Client(id: 'c', name: 'Carla', group: ['Grupo B']),
+        const Client(id: 'd', name: 'Damián', group: ['Grupo B']),
+      ]) {
+        await workspace.addClient(client);
+      }
+      await workspace.addProduct(
+        'Producto preferido',
+        Money.tryParse('100')!,
+        'P1',
+      );
+      await tester.pumpWidget(
+        ArcadeApp(repository: workspace, workspace: workspace),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Más opciones'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Facturación masiva'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Cantidad de clientes a facturar'),
+        '3',
+      );
+      await tester.tap(find.text('Seleccionar clientes'));
+      await tester.pumpAndSettle();
+      bool checked(String name) => tester
+          .widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, name))
+          .value!;
+      expect(checked('Alicia'), isTrue);
+      expect(checked('Bruno'), isTrue);
+      expect(checked('Carla'), isTrue);
+      expect(checked('Damián'), isFalse);
+      await tester.tap(find.text('Continuar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Grupo A'), findsOneWidget);
+      expect(find.text('Grupo B'), findsOneWidget);
+      expect(find.text('Producto preferido'), findsOneWidget);
+      final source = find.text('Producto preferido').first;
+      await tester.tap(source);
+      await tester.tap(source);
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('Producto preferido'), findsNWidgets(2));
+      await tester.tap(source);
+      await tester.tap(source);
+      await tester.tap(source);
+      await tester.pumpAndSettle();
+      expect(find.text('Producto preferido'), findsNWidgets(3));
+      expect(find.text('Damián'), findsNothing);
+
+      Finder cell(String client, String name) =>
+          find.byKey(ValueKey((client, name)));
+      Future<void> tapCell(String client, String name, int count) async {
+        final target = cell(client, name);
+        await tester.ensureVisible(target);
+        for (var tap = 0; tap < count; tap++) {
+          await tester.tap(target);
+          if ((name.endsWith('Period') || name == 'saleTerms') &&
+              tap + 1 < count) {
+            await tester.pump(const Duration(milliseconds: 400));
+          }
+        }
+        await tester.pump(const Duration(milliseconds: 510));
+        await tester.pumpAndSettle();
+      }
+
+      expect(find.text('Períodos facturados'), findsNothing);
+      await tapCell('a', 'concept', 1);
+      await tester.tap(find.widgetWithText(SimpleDialogOption, 'Servicios'));
+      await tester.pumpAndSettle();
+      expect(find.text('Períodos facturados'), findsOneWidget);
+      final table = find.byKey(const ValueKey('bulk-billing-table'));
+      final controller = tester
+          .widget<SingleChildScrollView>(table)
+          .controller!;
+      final left = find.byKey(const ValueKey('bulk-table-left'));
+      final right = find.byKey(const ValueKey('bulk-table-right'));
+      final desktop = defaultTargetPlatform == TargetPlatform.linux;
+      if (desktop) {
+        await tester.tap(right);
+        await tester.pumpAndSettle();
+        expect(controller.offset, greaterThan(0));
+        await tester.tap(left);
+        await tester.pumpAndSettle();
+        expect(controller.offset, 0);
+      } else {
+        expect(right, findsNothing);
+      }
+      await tester.drag(
+        table,
+        const Offset(-300, 0),
+        kind: desktop ? PointerDeviceKind.mouse : PointerDeviceKind.touch,
+      );
+      await tester.pumpAndSettle();
+      expect(controller.offset, greaterThan(0));
+
+      await tapCell('a', 'concept', 2);
+      expect(
+        find.descendant(
+          of: cell('b', 'concept'),
+          matching: find.text('Servicios'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: cell('c', 'concept'),
+          matching: find.text('Productos'),
+        ),
+        findsOneWidget,
+      );
+      await tapCell('c', 'concept', 1);
+      await tester.tap(
+        find.widgetWithText(SimpleDialogOption, 'Productos y servicios'),
+      );
+      await tester.pumpAndSettle();
+
+      final issue = find.text('Revisar y facturar lote');
+      bool hasPeriod(String client, String selector, String label) => find
+          .descendant(of: cell(client, selector), matching: find.text(label))
+          .evaluate()
+          .isNotEmpty;
+      Future<void> selectPeriod(
+        String client,
+        String selector,
+        String label,
+        int taps,
+      ) async {
+        await tapCell(client, selector, taps);
+        await tester.tap(
+          find.widgetWithText(PopupMenuItem<(int, String)>, label),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      for (final client in ['a', 'b', 'c']) {
+        expect(hasPeriod(client, 'servicePeriod', 'Mes anterior'), isTrue);
+        expect(hasPeriod(client, 'duePeriod', 'Hoy'), isTrue);
+      }
+      await selectPeriod('c', 'servicePeriod', 'Mes siguiente', 1);
+      await selectPeriod('a', 'duePeriod', 'Fin del próximo mes', 1);
+      await tapCell('a', 'duePeriod', 2);
+      expect(find.byType(PopupMenuItem<(int, String)>), findsNothing);
+      expect(hasPeriod('a', 'duePeriod', 'Fin del próximo mes'), isTrue);
+      expect(hasPeriod('b', 'duePeriod', 'Fin del próximo mes'), isTrue);
+      expect(hasPeriod('c', 'duePeriod', 'Hoy'), isTrue);
+      await tapCell('a', 'duePeriod', 3);
+      expect(find.byType(PopupMenuItem<(int, String)>), findsNothing);
+      expect(hasPeriod('c', 'duePeriod', 'Fin del próximo mes'), isTrue);
+      expect(hasPeriod('c', 'servicePeriod', 'Mes siguiente'), isTrue);
+      await tapCell('a', 'servicePeriod', 3);
+      expect(find.byType(PopupMenuItem<(int, String)>), findsNothing);
+      expect(hasPeriod('c', 'servicePeriod', 'Mes anterior'), isTrue);
+      await selectPeriod('a', 'duePeriod', 'Hoy', 1);
+      await tapCell('a', 'duePeriod', 3);
+
+      await tapCell('a', 'saleTerms', 1);
+      await tester.tap(find.widgetWithText(PopupMenuItem<String>, 'Cheque'));
+      await tester.pumpAndSettle();
+      await tapCell('a', 'saleTerms', 2);
+      expect(hasPeriod('b', 'saleTerms', 'Cheque'), isTrue);
+      expect(hasPeriod('c', 'saleTerms', 'Contado'), isTrue);
+      await tapCell('a', 'saleTerms', 3);
+      expect(hasPeriod('c', 'saleTerms', 'Cheque'), isTrue);
+      expect(find.byType(PopupMenuItem<String>), findsNothing);
+
+      Future<void> reviewBatch() async {
+        await tester.ensureVisible(issue);
+        await tester.tap(issue);
+        await tester.pumpAndSettle();
+      }
+
+      await reviewBatch();
+      final dialog = find.byType(AlertDialog);
+      expect(find.textContaining('Alicia ·'), findsOneWidget);
+      expect(find.textContaining('Bruno ·'), findsOneWidget);
+      expect(find.textContaining('Carla ·'), findsOneWidget);
+      expect(find.text('Calle Uno 123'), findsOneWidget);
+      expect(find.text('Consumidor Final'), findsNWidgets(3));
+      expect(find.text('Confirmar lote en producción'), findsOneWidget);
+      expect(
+        find.descendant(of: dialog, matching: find.byType(TextField)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: dialog, matching: find.byType(BillingPeriodFields)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: dialog,
+          matching: find.byType(DropdownButtonFormField<int>),
+        ),
+        findsNothing,
+      );
+      await tester.tap(find.text('Volver'));
+      await tester.pumpAndSettle();
+      expect(workspace.batchDetails, isEmpty);
+
+      await reviewBatch();
+      await tester.tap(find.text('Confirmar y solicitar CAE'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enviar comprobantes por email'), findsOneWidget);
+      expect(find.text('alicia@example.com'), findsOneWidget);
+      expect(find.text('bruno@example.com'), findsOneWidget);
+      expect(find.text('Cliente sin correo válido'), findsOneWidget);
+      await tester.tap(find.text('Enviar por Gmail'));
+      await tester.pumpAndSettle();
+      expect(workspace.sentEmails.map((entry) => entry.address), [
+        'alicia@example.com',
+        'bruno@example.com',
+      ]);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Autorizado'), findsNWidgets(3));
+      final issueDate = billingIssueDate();
+      expect(workspace.batchDetails.map((details) => details.concept), [
+        2,
+        2,
+        3,
+      ]);
+      expect(workspace.batchDetails.first.receiverAddress, 'Calle Uno 123');
+      for (final details in workspace.batchDetails) {
+        expect(details.saleTerms, 'Cheque');
+        expect(details.vatId, 5);
+        expect(details.period, (
+          start: BillingPeriodSelection.format(
+            DateTime(issueDate.year, issueDate.month - 1),
+          ),
+          end: BillingPeriodSelection.format(
+            DateTime(issueDate.year, issueDate.month, 0),
+          ),
+          paymentDue: BillingPeriodSelection.format(issueDate),
+        ));
+      }
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.linux,
+    }),
+  );
+
+  testWidgets('usa el idioma guardado y confirma la preferencia de precios', (
+    tester,
+  ) async {
+    final workspace = _TestConfigurationWorkspace();
+    await workspace.addClient(
+      const Client(id: 'test-client', name: 'Cliente de prueba'),
+    );
+    await tester.pumpWidget(
+      ArcadeApp(
+        repository: workspace,
+        workspace: workspace,
+        systemLanguage: 'es',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('New invoice', findRichText: true), findsOneWidget);
+    await tester.tap(find.text('Settings', findRichText: true));
+    await tester.pumpAndSettle();
+    final vat = find.widgetWithText(SwitchListTile, 'Precio c/IVA');
+    expect(tester.widget<SwitchListTile>(vat).value, isFalse);
+    await tester.ensureVisible(vat);
+    await tester.tap(vat);
+    await tester.pumpAndSettle();
+    expect(workspace.priceIncludesVat, isTrue);
+    expect(tester.widget<SwitchListTile>(vat).value, isTrue);
+    final sku = find.ancestor(
+      of: find.text('Show SKU as item code on invoices', findRichText: true),
+      matching: find.byType(SwitchListTile),
+    );
+    expect(tester.widget<SwitchListTile>(sku).value, isFalse);
+    await tester.ensureVisible(sku);
+    await tester.tap(sku);
+    await tester.pumpAndSettle();
+    expect(workspace.includeSkuOnInvoice, isTrue);
+    expect(tester.widget<SwitchListTile>(sku).value, isTrue);
+    await tester.tap(find.text('Invoices', findRichText: true));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New invoice', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(
+      find.widgetWithText(TextFormField, 'Precio unitario (ARS)'),
+      findsOneWidget,
+    );
+    expect(
+      find.widgetWithText(TextFormField, 'Precio unitario con IVA (ARS)'),
+      findsNothing,
+    );
+  });
+
+  testWidgets('permite activar y desactivar la demo desde Configuración', (
+    tester,
+  ) async {
+    final normal = _TestWorkspace();
+    final demo = _TestWorkspace();
+    var enabled = false;
+
+    await tester.pumpWidget(
+      StatefulBuilder(
+        builder: (context, update) => ArcadeApp(
+          key: ValueKey(enabled),
+          repository: enabled ? demo : normal,
+          workspace: enabled ? demo : normal,
+          demoMode: enabled,
+          onDemoModeChanged: (value) async => update(() => enabled = value),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final mode = find.widgetWithText(SwitchListTile, 'Modo demo');
+
+    expect(tester.widget<SwitchListTile>(mode).value, isFalse);
+    await tester.tap(mode);
+    await tester.pumpAndSettle();
+    expect(find.text('Demostración'), findsOneWidget);
+    expect(tester.widget<SwitchListTile>(mode).value, isTrue);
+    await tester.tap(mode);
+    await tester.pumpAndSettle();
+    expect(find.text('Demostración'), findsNothing);
+    expect(tester.widget<SwitchListTile>(mode).value, isFalse);
+  });
+
+  testWidgets('la interfaz usa el idioma inicial y permite cambiarlo', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ArcadeApp(repository: DemoDraftRepository(), systemLanguage: 'en'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('New invoice', findRichText: true), findsOneWidget);
+    await tester.tap(find.text('Settings', findRichText: true));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Español').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Comprobantes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nuevo comprobante'), findsOneWidget);
+  });
+
+  testWidgets(
+    'el diálogo de certificado devuelve la carpeta después del alta',
+    (tester) async {
+      Uri? opened;
+      final folder = Uri.https('drive.google.com', '/drive/folders/fixture');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                return TextButton(
+                  onPressed: () async {
+                    opened = await showDialog<Uri>(
+                      context: context,
+                      builder: (_) => ArcaCertificateDialog(
+                        configure: (cuit, password) async {
+                          expect(cuit, '23100000016');
+                          expect(password, 'fixture-password');
+                          return folder;
+                        },
+                      ),
+                    );
+                  },
+                  child: const Text('Abrir certificado'),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Abrir certificado'));
+      await tester.pumpAndSettle();
+      expect(find.text('Configurar ARCA'), findsOneWidget);
+      expect(find.text('Configurar ARCA en producción'), findsNothing);
+      expect(
+        find.text('Padrón A5 (Constancia de Inscripción)'),
+        findsOneWidget,
+      );
+      expect(find.text('Padrón A13'), findsOneWidget);
+      expect(find.text('Facturación Electrónica (WSFE)'), findsOneWidget);
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(0), '23100000016');
+      await tester.enterText(fields.at(1), 'fixture-password');
+      await tester.tap(find.widgetWithText(FilledButton, 'Continuar'));
+      await tester.pumpAndSettle();
+      expect(opened, folder);
+    },
+  );
+
+  testWidgets(
+    'el padrón pide elegir entre coincidencias y bloquea un DNI sin resultados',
+    (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(body: ClientLookup(padron: DemoPadronService())),
+        ),
+      );
+      final search = find.text('Buscar en padrón');
+      final useClient = find.widgetWithText(FilledButton, 'Usar cliente');
+
+      await tester.enterText(find.byType(TextField), '10000003');
+      await tester.tap(search);
+      await tester.pumpAndSettle();
+      expect(find.text('El padrón no encontró ese DNI.'), findsOneWidget);
+      expect(tester.widget<FilledButton>(useClient).onPressed, isNull);
+      await tester.enterText(find.byType(TextField), '20-10000001-7');
+      await tester.tap(find.text('Buscar en padrón'));
+      await tester.pumpAndSettle();
+      expect(find.text('Alex Ejemplo'), findsOneWidget);
+      expect(tester.widget<FilledButton>(useClient).onPressed, isNotNull);
+
+      await tester.enterText(find.byType(TextField), '10000002');
+      await tester.tap(search);
+      await tester.pumpAndSettle();
+      expect(find.text('Elegí el CUIT/CUIL del cliente.'), findsOneWidget);
+      expect(tester.widget<FilledButton>(useClient).onPressed, isNull);
+      await tester.tap(find.text('Dani Ejemplo'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(useClient).onPressed, isNotNull);
+    },
+  );
+
+  testWidgets('restaura el perfil predeterminado y respeta su contraseña', (
+    tester,
+  ) async {
+    final workspace = _TestStartupProfileWorkspace();
+    await tester.pumpWidget(
+      ArcadeApp(repository: workspace, workspace: workspace),
+    );
+    await tester.pumpAndSettle();
+    expect(workspace.activeProfile, '20100000025');
+
+    final selector = find.byTooltip('Cambiar perfil de ARCA');
+    await tester.tap(selector);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('20100000017').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Contraseña del perfil'),
+      'clave',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Abrir perfil'));
+    await tester.pumpAndSettle();
+    expect(workspace.defaultProfile, '20100000025');
+
+    await tester.tap(selector);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Usar este perfil al abrir'));
+    await tester.pumpAndSettle();
+    expect(workspace.defaultProfile, '20100000017');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    workspace.activeProfile = null;
+    await tester.pumpWidget(
+      ArcadeApp(repository: workspace, workspace: workspace),
+    );
+    await tester.pumpAndSettle();
+    expect(workspace.activeProfile, isNull);
+    expect(find.widgetWithText(FilledButton, 'Abrir perfil'), findsOneWidget);
+  });
+
+  testWidgets('muestra comprobantes locales sin esperar a Drive al abrir', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final workspace = _TestStartupProfileWorkspace()..restoreGate = gate.future;
+    await tester.pumpWidget(
+      ArcadeApp(repository: workspace, workspace: workspace),
+    );
+    await tester.pumpAndSettle();
+
+    expect(workspace.activeProfile, isNull);
+    expect(find.text('Buscar por número, cliente o CUIT/CUIL'), findsOneWidget);
+    expect(find.text('Nuevo comprobante'), findsNothing);
+    expect(find.text('Clientes'), findsOneWidget);
+    expect(find.byTooltip('Más opciones'), findsOneWidget);
+    await tester.tap(find.text('Clientes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cliente disponible en caché'), findsOneWidget);
+    await tester.tap(find.text('Configuración').last);
+    await tester.pump();
+    expect(find.text('Google Drive'), findsOneWidget);
+    await tester.tap(find.text('Comprobantes').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Buscar por número, cliente o CUIT/CUIL'), findsOneWidget);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(workspace.activeProfile, '20100000025');
+    expect(find.text('Nuevo comprobante'), findsOneWidget);
+    await tester.tap(find.text('Clientes').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Nuevo cliente'), findsOneWidget);
+  });
+
+  testWidgets('pide contraseña al cambiar perfiles desde el selector', (
+    tester,
+  ) async {
+    final workspace = _TestProfileWorkspace();
+    await tester.pumpWidget(
+      ArcadeApp(repository: workspace, workspace: workspace),
+    );
+    await tester.pumpAndSettle();
+    final selector = find.byTooltip('Cambiar perfil de ARCA');
+    expect(find.text('Elegí o creá un perfil'), findsOneWidget);
+    expect(find.text('Exportar respaldo ZIP'), findsNothing);
+    expect(workspace.certificateChecks, 0);
+    await tester.tap(selector);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('20100000017').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Abrir perfil'));
+    await tester.pumpAndSettle();
+    expect(find.text('Contraseña incorrecta.'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Contraseña del perfil'),
+      'clave',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Abrir perfil'));
+    await tester.pumpAndSettle();
+    expect(workspace.activeProfile, '20100000017');
+    expect(workspace.certificateChecks, 1);
+    await tester.tap(find.text('Clientes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nuevo cliente'), findsOneWidget);
+    await tester.tap(selector);
+    await tester.pumpAndSettle();
+    Color rowColor(String cuit) => tester
+        .widget<ColoredBox>(
+          find
+              .descendant(
+                of: find.widgetWithText(PopupMenuItem<String>, cuit),
+                matching: find.byType(ColoredBox),
+              )
+              .first,
+        )
+        .color;
+    expect(rowColor('20100000017'), const Color(0xffe2e2e2));
+    expect(rowColor('20100000025'), const Color(0xfff2f2f2));
+    await tester.tap(find.text('20100000025').last);
+    await tester.pumpAndSettle();
+    expect(workspace.activeProfile, '20100000025');
+    expect(workspace.certificateChecks, 2);
+    expect(find.text('Nuevo comprobante'), findsOneWidget);
+
+    await tester.tap(find.text('Configuración').last);
+    await tester.pumpAndSettle();
+    final change = find.text('Cambiar contraseña del perfil');
+    await tester.ensureVisible(change);
+    await tester.tap(change);
+    await tester.pumpAndSettle();
+    expect(find.text('Contraseña actual'), findsNothing);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nueva contraseña'),
+      'nueva',
+    );
+    await tester.tap(find.text('Guardar contraseña'));
+    await tester.pumpAndSettle();
+    expect(await workspace.requiresProfilePassword('20100000025'), isTrue);
+
+    await tester.tap(selector);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eliminar 20100000025'));
+    await tester.pumpAndSettle();
+    final remove = find.widgetWithText(FilledButton, 'Eliminar perfil');
+    final password = find.widgetWithText(TextField, 'Contraseña del perfil');
+    await tester.enterText(password, 'incorrecta');
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+    expect(find.text('Contraseña incorrecta.'), findsOneWidget);
+    await tester.enterText(password, 'nueva');
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+    expect(workspace.activeProfile, isNull);
+    await tester.tap(selector);
+    await tester.pumpAndSettle();
+    expect(find.text('Eliminar 20100000017'), findsNothing);
+  });
+
+  testWidgets('cambia de perfil aunque Drive todavía sincronice el anterior', (
+    tester,
+  ) async {
+    final workspace = _TestProfileWorkspace();
+    final waitForDrive = Completer<void>();
+    await tester.pumpWidget(
+      ArcadeApp(repository: workspace, workspace: workspace),
+    );
+    await tester.pumpAndSettle();
+    final selector = find.byTooltip('Cambiar perfil de ARCA');
+    await tester.tap(selector);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('20100000025').last);
+    await tester.pumpAndSettle();
+    expect(workspace.activeProfile, '20100000025');
+
+    workspace.catalogSyncGate = waitForDrive.future;
+    await tester.tap(find.text('Actualizar facturas'));
+    await tester.pumpAndSettle();
+    await tester.tap(selector);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('20100000017').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Contraseña del perfil'),
+      'clave',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Abrir perfil'));
+    await tester.pumpAndSettle();
+    expect(workspace.activeProfile, '20100000017');
+    expect(waitForDrive.isCompleted, isFalse);
+    workspace.catalogSyncGate = null;
+    waitForDrive.complete();
+    await tester.pumpAndSettle();
+    expect(workspace.activeProfile, '20100000017');
+  });
+
+  testWidgets(
+    'permite copiar el correo de soporte con pulsación larga en Android',
+    (tester) async {
+      final workspace = _TestWorkspace(
+        initialStatus: ConnectionStatus.linked,
+        certificate: (cuit: '20000000000', expiresAt: DateTime.utc(2030)),
+      );
+      await tester.pumpWidget(
+        ArcadeApp(repository: workspace, workspace: workspace),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Configuración').last);
+      await tester.pumpAndSettle();
+      final guide = find.text('Cómo dar de baja un certificado');
+      await tester.ensureVisible(guide);
+      await tester.tap(guide);
+      await tester.pumpAndSettle();
+
+      final support = find.textContaining('sri@arca.gob.ar');
+      await tester.longPress(support);
+      await tester.pumpAndSettle();
+
+      final editable = tester.widget<EditableText>(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(editable.controller.selection.isCollapsed, isFalse);
+      expect(find.text('Copiar'), findsOneWidget);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
+  );
+
+  testWidgets('bloquea las altas hasta que se vincula el espacio de Google', (
+    tester,
+  ) async {
+    final workspace = _TestWorkspace(
+      certificate: (cuit: '20000000000', expiresAt: DateTime.utc(2030)),
+    );
+    await tester.pumpWidget(
+      ArcadeApp(
+        repository: workspace,
+        workspace: workspace,
+        padron: const DemoPadronService(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Nuevo borrador'), findsNothing);
+
+    expect(find.text('Vincular cuenta de Google'), findsOneWidget);
+    expect(workspace.certificateChecks, 0);
+    await tester.tap(find.text('Vincular cuenta de Google'));
+    await tester.pumpAndSettle();
+    expect(workspace.certificateChecks, 1);
+    await tester.tap(find.text('Configuración').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Disponible para 20000000000'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'Vence el .*2030')), findsOneWidget);
+    expect(find.text('Vinculada · Usuario de ejemplo'), findsOneWidget);
+    expect(find.text('Verificar acceso'), findsNothing);
+    expect(
+      find.text(
+        'Cuenta vinculada. Si la pestaña de Google sigue abierta, ya podés cerrarla.',
+      ),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.textContaining('Disponible para 20000000000'),
+    );
+    await tester.tap(find.textContaining('Disponible para 20000000000'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Computador Fiscal'), findsNothing);
+    final guide = find.text('Cómo dar de baja un certificado');
+    await tester.ensureVisible(guide);
+    await tester.tap(guide);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('sri@arca.gob.ar'), findsOneWidget);
+    expect(find.text('Guía de permisos de ARCA'), findsNothing);
+    await tester.tap(find.text('Cerrar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clientes').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Nuevo cliente'), findsOneWidget);
+    expect(find.text('Clientes'), findsOneWidget);
+    expect(
+      tester.getCenter(find.text('Nuevo cliente')).dy,
+      tester.getCenter(find.text('Nuevo grupo')).dy,
+    );
+    expect(find.text('Filtros'), findsNothing);
+
+    await tester.tap(find.text('Nuevo cliente'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+      '10000001',
+    );
+    await tester.tap(find.text('Buscar en padrón'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alex Ejemplo'), findsOneWidget);
+    await tester.tap(find.text('Usar cliente'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Email (opcional)'),
+      'alex@example.com',
+    );
+    await tester.ensureVisible(find.text('Guardar cliente'));
+    await tester.tap(find.text('Guardar cliente'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alex Ejemplo'), findsOneWidget);
+    expect(find.textContaining('alex@example.com'), findsOneWidget);
+
+    await tester.tap(find.text('Configuración').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Desvincular de este dispositivo'));
+    await tester.tap(find.text('Desvincular de este dispositivo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reconectar cuenta'), findsOneWidget);
+    expect(find.text('Desvincular de este dispositivo'), findsNothing);
+    expect(find.text('Clientes'), findsNothing);
+    expect(find.text('Reconectar cuenta'), findsOneWidget);
+  });
+  testWidgets('exige un certificado de ARCA después de conectar Drive', (
+    tester,
+  ) async {
+    final workspace = _TestWorkspace();
+    await tester.pumpWidget(
+      ArcadeApp(repository: workspace, workspace: workspace),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Vincular cuenta de Google'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Certificado de ARCA'), findsOneWidget);
+    expect(find.text('Clientes'), findsNothing);
+    expect(find.text('Exportar respaldo ZIP'), findsOneWidget);
+    await tester.ensureVisible(find.text('Certificado de ARCA'));
+    await tester.tap(find.text('Certificado de ARCA'));
+    await tester.pumpAndSettle();
+    expect(find.text('Clave fiscal'), findsOneWidget);
+
+    workspace.certificate = (
+      cuit: '20000000000',
+      expiresAt: DateTime.utc(2030),
+    );
+    final fields = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(fields.at(0), '20000000000');
+    await tester.enterText(fields.at(1), 'fixture');
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Continuar'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Continuar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Clientes'), findsOneWidget);
+    await tester.tap(find.text('Configuración').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Exportar respaldo ZIP'), findsOneWidget);
+  });
+
+  testWidgets(
+    'permite trabajar sin conexión con Google ya vinculado y un certificado válido',
+    (tester) async {
+      final workspace =
+          _TestWorkspace(
+              initialStatus: ConnectionStatus.offline,
+              certificate: (cuit: '20000000000', expiresAt: DateTime.utc(2030)),
+            )
+            .._issuedInvoices.add(
+              IssuedInvoice(
+                id: const FiscalRequestId(
+                  issuer: '20000000000',
+                  pointOfSale: 6,
+                  documentType: 11,
+                  number: 9,
+                ),
+                cae: '12345678901234',
+                customer: 'Cliente de prueba',
+                total: Money.fromCents(BigInt.from(12100)),
+              ),
+            );
+      await tester.pumpWidget(
+        ArcadeApp(repository: workspace, workspace: workspace),
+      );
+      await tester.pumpAndSettle();
+      expect(workspace.certificateChecks, 1);
+      expect(find.text('Clientes'), findsOneWidget);
+      expect(find.text('Exportar respaldo ZIP'), findsNothing);
+      final pdf = find.byTooltip('Ver o descargar PDF');
+      await tester.ensureVisible(pdf);
+      await tester.tap(pdf);
+      await tester.pumpAndSettle();
+      expect(find.text('Descargar PDF'), findsOneWidget);
+    },
+  );
+
+  testWidgets('los códigos de diagnóstico solo funcionan en Configuración', (
+    tester,
+  ) async {
+    await tester.pumpWidget(ArcadeApp(repository: DemoDraftRepository()));
+    await tester.pumpAndSettle();
+    const on = [
+      LogicalKeyboardKey.digit1,
+      LogicalKeyboardKey.digit3,
+      LogicalKeyboardKey.digit3,
+      LogicalKeyboardKey.digit7,
+    ];
+    const off = [
+      LogicalKeyboardKey.numpad7,
+      LogicalKeyboardKey.numpad3,
+      LogicalKeyboardKey.numpad3,
+      LogicalKeyboardKey.numpad1,
+    ];
+    Future<void> send(List<LogicalKeyboardKey> keys) async {
+      for (final key in keys) {
+        await tester.sendKeyEvent(key);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    await send(on);
+    await tester.tap(find.text('Configuración').last);
+    await tester.pumpAndSettle();
+    final copy = find.text('Copiar registro de diagnóstico');
+    expect(copy, findsNothing);
+    await send(on);
+    expect(copy, findsOneWidget);
+    await send(off);
+    expect(copy, findsNothing);
+  });
+
+  testWidgets(
+    'solo permite exportar el certificado si diagnóstico estaba activo al vincular',
+    (tester) async {
+      final workspace = _TestWorkspace(
+        certificate: (cuit: '20000000000', expiresAt: DateTime.utc(2030)),
+      );
+      await tester.pumpWidget(
+        ArcadeApp(repository: workspace, workspace: workspace),
+      );
+      await tester.pumpAndSettle();
+      final button = find.text('Descargar certificado y clave');
+      final remove = find.text('Eliminar certificado de ARCA');
+      const keys = [
+        LogicalKeyboardKey.digit1,
+        LogicalKeyboardKey.digit3,
+        LogicalKeyboardKey.digit3,
+        LogicalKeyboardKey.digit7,
+      ];
+      for (final key in keys) {
+        await tester.sendKeyEvent(key);
+      }
+      await tester.pumpAndSettle();
+      expect(button, findsNothing);
+      expect(remove, findsNothing);
+      await tester.tap(find.text('Vincular cuenta de Google'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Configuración').last);
+      await tester.pumpAndSettle();
+      expect(button, findsOneWidget);
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(workspace.certificate, isNotNull);
+      for (final key in keys.reversed) {
+        await tester.sendKeyEvent(key);
+      }
+      await tester.pumpAndSettle();
+      expect(button, findsNothing);
+      expect(remove, findsNothing);
+      for (final key in keys) {
+        await tester.sendKeyEvent(key);
+      }
+      await tester.pumpAndSettle();
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Eliminar certificado'));
+      await tester.pumpAndSettle();
+      expect(workspace.certificate, isNull);
+      expect(find.textContaining('Disponible para 20000000000'), findsNothing);
+      expect(find.text('Certificado de ARCA'), findsOneWidget);
+    },
+  );
+
+  testWidgets('confirma la emisión C desde un comprobante nuevo', (
+    tester,
+  ) async {
+    final workspace = _TestMailWorkspace()
+      ..certificate = (cuit: '20100000017', expiresAt: DateTime(2035))
+      ..issuerDetailsConfigured = true;
+    await workspace.addClient(
+      const Client(
+        id: 'one',
+        name: 'Receptor de prueba',
+        email: 'receptor@example.com',
+        taxId: '20100000017',
+        address: 'Avenida de Prueba 123',
+      ),
+    );
+    await tester.pumpWidget(
+      ArcadeApp(repository: workspace, workspace: workspace),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Configuración').last);
+    await tester.pumpAndSettle();
+    final gmailSetup = find.widgetWithText(TextButton, 'Configurar Gmail');
+    await tester.ensureVisible(gmailSetup);
+    await tester.tap(gmailSetup);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Correo Gmail remitente'),
+      'sender@example.com',
+    );
+    await tester.tap(find.text('Autorizar Gmail'));
+    await tester.pumpAndSettle();
+    expect(workspace.sender, 'sender@example.com');
+    await tester.tap(find.byTooltip('Más opciones'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Plantillas'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Emails'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Eliminar plantilla'), findsNothing);
+    await tester.tap(find.byTooltip('Editar plantilla'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Alias'),
+      'Aviso principal',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Asunto'),
+      'Tu factura',
+    );
+    final save = find.widgetWithText(FilledButton, 'Guardar');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text('Aviso principal'), findsOneWidget);
+    expect(find.byTooltip('Eliminar plantilla'), findsNothing);
+
+    await tester.tap(find.text('Nueva plantilla'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Alias'),
+      'Recordatorio',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Asunto'),
+      'Recordatorio',
+    );
+    final body = find.widgetWithText(TextFormField, 'Texto de la plantilla');
+    await tester.ensureVisible(body);
+    await tester.enterText(body, 'Hola {{nombre}} {{apellido}}, va tu PDF.');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text('Recordatorio'), findsNWidgets(2));
+    expect(find.byTooltip('Eliminar plantilla'), findsOneWidget);
+    await tester.tap(find.text('Cerrar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Comprobantes').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nuevo comprobante'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<Client>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Receptor de prueba').last);
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'Servicio de prueba');
+    await tester.enterText(fields.at(2), '12,35');
+    await tester.ensureVisible(find.text('Emitir factura'));
+    await tester.tap(find.text('Emitir factura'));
+    await tester.pumpAndSettle();
+    expect(find.text('Elegí la condición del receptor.'), findsOneWidget);
+    expect(find.text('Punto de venta ARCAde · 00006'), findsOneWidget);
+    expect(find.byType(DropdownButtonFormField<int>), findsNWidgets(2));
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Confirmar y solicitar CAE'),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tester.tap(find.byType(DropdownButtonFormField<int>).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Consumidor Final').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Contado'), findsOneWidget);
+    final saleTerms = find.byType(DropdownButtonFormField<String>);
+    await tester.ensureVisible(saleTerms);
+    await tester.tap(saleTerms);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cuenta Corriente').last);
+    await tester.pumpAndSettle();
+    final address = find.widgetWithText(TextField, 'Domicilio del receptor');
+    expect(
+      tester.widget<TextField>(address).controller!.text,
+      'Avenida de Prueba 123',
+    );
+    await tester.enterText(address, 'Avenida de Prueba 456');
+
+    final concept = find.byType(DropdownButtonFormField<int>).last;
+    await tester.ensureVisible(concept);
+    await tester.tap(concept);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Servicios').last);
+    await tester.pumpAndSettle();
+    final confirm = find.widgetWithText(
+      FilledButton,
+      'Confirmar y solicitar CAE',
+    );
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+
+    final reference = find.byType(DropdownButton<int>).last;
+    await tester.ensureVisible(reference);
+    await tester.tap(reference);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Actual').last);
+    await tester.pumpAndSettle();
+    final unit = find.byType(DropdownButton<String>).last;
+    await tester.ensureVisible(unit);
+    await tester.tap(unit);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Semana').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Inicio del período ·'), findsOneWidget);
+    expect(find.textContaining('Fin del período ·'), findsOneWidget);
+    final start = find.ancestor(
+      of: find.textContaining('Inicio del período ·'),
+      matching: find.byType(OutlinedButton),
+    );
+    await tester.ensureVisible(start);
+    await tester.tap(start);
+    await tester.pumpAndSettle();
+    final picker = find.byType(DatePickerDialog);
+    final accept = MaterialLocalizations.of(tester.element(picker))
+        .okButtonLabel;
+    await tester.tap(find.widgetWithText(TextButton, accept));
+    await tester.pumpAndSettle();
+    expect(tester.widget<DropdownButton<int>>(reference).value, isNull);
+    expect(tester.widget<DropdownButton<String>>(unit).value, isNull);
+    expect(tester.takeException(), isNull);
+
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+
+    final due = find.widgetWithText(OutlinedButton, 'Vencimiento de pago');
+    await tester.ensureVisible(due);
+    await tester.tap(due);
+    await tester.pumpAndSettle();
+    final datePicker = find.byType(DatePickerDialog);
+    final okLabel = MaterialLocalizations.of(tester.element(datePicker))
+        .okButtonLabel;
+    await tester.tap(find.widgetWithText(TextButton, okLabel));
+    await tester.pumpAndSettle();
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    final emailDialog = find.byType(AlertDialog);
+    expect(find.text('receptor@example.com'), findsOneWidget);
+    expect(find.text('Aviso principal'), findsOneWidget);
+    expect(
+      find.descendant(of: emailDialog, matching: find.byType(TextField)),
+      findsNothing,
+    );
+    await tester.tap(find.text('Omitir'));
+    await tester.pumpAndSettle();
+    expect(workspace.sentEmails, isEmpty);
+    expect(workspace.lastIssueDetails!.saleTerms, 'Cuenta Corriente');
+    expect(workspace.lastIssueDetails!.receiverAddress, 'Avenida de Prueba 456');
+    expect(workspace.lastIssueDetails!.concept, 2);
+    expect(workspace.lastIssueDetails!.period, isNotNull);
+    expect(await workspace.list(), isEmpty);
+    expect(find.text('Filtros'), findsNothing);
+    final search = find.widgetWithText(
+      TextField,
+      'Buscar por número, cliente o CUIT/CUIL',
+    );
+    await tester.ensureVisible(search);
+    final result = find.widgetWithText(ListTile, '00006-00000001');
+    for (final query in [
+      '20-10000001-7',
+      'Receptor de prueba',
+      '00006-00000001',
+    ]) {
+      await tester.enterText(search, query);
+      await tester.pumpAndSettle(const Duration(milliseconds: 300));
+      expect(result, findsOneWidget);
+    }
+    await tester.enterText(search, 'sin coincidencias');
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(result, findsNothing);
+    await tester.enterText(search, '20100000017');
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(result, findsOneWidget);
+    expect(find.text('Ordenar por'), findsOneWidget);
+    expect(find.text('Descendente'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('invoice-sort')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Monto').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('invoice-sort-direction')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ascendente').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Monto'), findsOneWidget);
+    expect(find.text('Ascendente'), findsOneWidget);
+    expect(result, findsOneWidget);
+    final refresh = find.text('Actualizar facturas');
+    await tester.ensureVisible(refresh);
+    await tester.tap(refresh);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(search).controller!.text, '20100000017');
+    expect(find.text('Monto'), findsOneWidget);
+    expect(find.text('Ascendente'), findsOneWidget);
+    expect(result, findsOneWidget);
+
+    final mail = find.byTooltip('Enviar comprobantes por email');
+    await tester.ensureVisible(mail);
+    await tester.tap(mail);
+    await tester.pumpAndSettle();
+    final selection = find.descendant(
+      of: result,
+      matching: find.byType(Checkbox),
+    );
+    await tester.ensureVisible(selection);
+    await tester.tap(selection);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(mail);
+    await tester.tap(mail);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String>).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Recordatorio').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Enviar por Gmail'));
+    await tester.pumpAndSettle();
+    expect(workspace.sentEmails.single.address, 'receptor@example.com');
+    expect(workspace.sentEmails.single.subject, 'Recordatorio');
+    expect(
+      workspace.sentEmails.single.body,
+      contains('Hola Receptor de prueba,'),
+    );
+
+    expect(tester.takeException(), isNull);
+    final pdf = find.byTooltip('Ver o descargar PDF');
+    await tester.ensureVisible(pdf);
+    await tester.tap(pdf);
+    await tester.pumpAndSettle();
+    expect(find.text('Descargar PDF'), findsOneWidget);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const androidDocuments = MethodChannel('arcade/android_documents');
+    MethodCall? document;
+    messenger.setMockMethodCallHandler(androidDocuments, (call) async {
+      document = call;
+      return true;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(androidDocuments, null),
+    );
+    await tester.tap(find.text('Abrir PDF'));
+    await tester.pumpAndSettle();
+    expect(document?.method, 'open');
+    expect(document?.arguments['mime'], 'application/pdf');
+
+    final notices = tester.state<ScaffoldMessengerState>(
+      find.byType(ScaffoldMessenger).first,
+    );
+    notices.clearSnackBars();
+    await tester.pumpAndSettle();
+    workspace.pdfError = const FormatException();
+    document = null;
+    await tester.tap(pdf);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Descargar PDF'));
+    await tester.pumpAndSettle();
+    expect(document, isNull);
+    expect(
+      find.text(
+        'No se pudo generar el PDF. Revisá el registro de diagnóstico.',
+      ),
+      findsOneWidget,
+    );
+    workspace.pdfError = null;
+    notices.clearSnackBars();
+    await tester.pumpAndSettle();
+    messenger.setMockMethodCallHandler(androidDocuments, (call) async {
+      throw PlatformException(
+        code: 'DOCUMENT',
+        message: 'No se pudo guardar el documento.',
+      );
+    });
+    await tester.tap(pdf);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Descargar PDF'));
+    await tester.pumpAndSettle();
+    expect(find.text('No se pudo guardar el documento.'), findsOneWidget);
+
+    await tester.enterText(search, '');
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    await tester.tap(find.text('Configuración').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('ARCAde 00006'), findsOneWidget);
+    expect(find.text('Configurar ARCA'), findsNothing);
+    expect(find.text('Datos del emisor'), findsNothing);
+    final disconnectGmail = find.text('Desvincular Gmail');
+    await tester.ensureVisible(disconnectGmail);
+    await tester.tap(disconnectGmail);
+    await tester.pumpAndSettle();
+    expect(workspace.sender, isNull);
+    expect(find.text('Configurar Gmail'), findsOneWidget);
+
+    await tester.tap(find.text('Comprobantes').last);
+    await tester.pumpAndSettle();
+    final credit = find.byTooltip('Generar nota de crédito');
+    await tester.ensureVisible(credit);
+    await tester.tap(credit);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Precio unitario (ARS)'),
+      '4,00',
+    );
+    final creditButton = find.text('Emitir Nota de crédito C');
+    await tester.ensureVisible(creditButton);
+    await tester.tap(creditButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Factura asociada · 000006-00000001'), findsOneWidget);
+    final receiverVat = find
+        .descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(DropdownButtonFormField<int>),
+        )
+        .first;
+    await tester.ensureVisible(receiverVat);
+    await tester.pumpAndSettle();
+    await tester.tap(receiverVat);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Consumidor Final').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirmar y solicitar CAE'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Nota de crédito C de prueba autorizada.'),
+      findsOneWidget,
+    );
+    expect(workspace.lastIssuedDraft?.creditNoteFor, (
+      documentType: 11,
+      pointOfSale: 6,
+      number: 1,
+    ));
+    expect(workspace.lastIssuedDraft?.subtotal.cents, BigInt.from(400));
+    expect(find.byTooltip('Generar nota de crédito'), findsOneWidget);
+    workspace.credited[(documentType: 11, pointOfSale: 6, number: 1)] =
+        BigInt.from(1235);
+    await tester.tap(find.text('Actualizar facturas'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Generar nota de crédito'), findsNothing);
+    expect(find.byTooltip('Ver o descargar PDF'), findsNWidgets(2));
+  });
+
+  testWidgets('crea, edita, busca y elimina productos desde su pestaña', (
+    tester,
+  ) async {
+    final workspace = _TestWorkspace(
+      initialStatus: ConnectionStatus.linked,
+      certificate: (cuit: '20000000000', expiresAt: DateTime.utc(2030)),
+    );
+    await tester.pumpWidget(
+      ArcadeApp(repository: workspace, workspace: workspace),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Más opciones'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Productos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nuevo grupo de productos'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nombre del grupo'),
+      'Textiles',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Guardar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nuevo producto'));
+    await tester.pumpAndSettle();
+    final description = find.widgetWithText(TextFormField, 'Descripción');
+    await tester.enterText(description, 'Almohadón');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'SKU (opcional)'),
+      'HOGAR',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Precio unitario (ARS)'),
+      '500,50',
+    );
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Textiles').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Guardar producto'));
+    await tester.pumpAndSettle();
+    expect(find.text('Almohadón'), findsOneWidget);
+    await tester.tap(find.byTooltip('Opciones del producto'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Editar'));
+    await tester.pumpAndSettle();
+    await tester.enterText(description, 'Almohadón rojo');
+    await tester.tap(find.text('Guardar producto'));
+    await tester.pumpAndSettle();
+    final search = find.widgetWithText(
+      TextFormField,
+      'Buscar por descripción o SKU',
+    );
+    await tester.enterText(search, 'Textiles');
+    await tester.pumpAndSettle();
+    expect(find.text('Almohadón rojo'), findsOneWidget);
+    expect((await workspace.products()).single.groupName, 'Textiles');
+    await tester.tap(find.byTooltip('Opciones del producto'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eliminar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Eliminar'));
+    await tester.pumpAndSettle();
+    expect(await workspace.products(), isEmpty);
+    expect(find.text('Almohadón rojo'), findsNothing);
+  });
+
+  testWidgets(
+    'sincroniza manualmente y por intervalo sin consultar Drive al navegar',
+    (tester) async {
+      final workspace = _TestWorkspace(
+        initialStatus: ConnectionStatus.linked,
+        certificate: (cuit: '20000000000', expiresAt: DateTime.utc(2030)),
+      );
+      await tester.pumpWidget(
+        ArcadeApp(repository: workspace, workspace: workspace),
+      );
+      await tester.pumpAndSettle();
+      expect(workspace.catalogSyncs, 1);
+      await tester.tap(find.text('Clientes'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Comprobantes'));
+      await tester.pumpAndSettle();
+      expect(workspace.catalogSyncs, 1);
+      await tester.tap(find.text('Configuración'));
+      await tester.pumpAndSettle();
+      expect(find.text('Configuración'), findsOneWidget);
+      expect(find.text('Limpiar datos locales'), findsNothing);
+      for (final key in [
+        LogicalKeyboardKey.digit1,
+        LogicalKeyboardKey.digit3,
+        LogicalKeyboardKey.digit3,
+        LogicalKeyboardKey.digit7,
+      ]) {
+        await tester.sendKeyEvent(key);
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Limpiar datos locales'), findsOneWidget);
+      final sync = find.text('Sincronizar ahora');
+      await tester.ensureVisible(sync);
+      await tester.tap(sync);
+      await tester.pumpAndSettle();
+      expect(workspace.catalogSyncs, 2);
+      final amount = find.widgetWithText(TextField, 'Cantidad');
+      await tester.ensureVisible(amount);
+      expect(tester.widget<TextField>(amount).controller!.text, '30');
+      expect(find.text('Segundos'), findsOneWidget);
+      await tester.enterText(amount, '10');
+      await tester.tap(find.byType(DropdownButtonFormField<SyncUnit>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Segundos').last);
+      await tester.pumpAndSettle();
+      expect(workspace.syncInterval, (amount: 10, unit: SyncUnit.seconds));
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pumpAndSettle();
+      expect(workspace.catalogSyncs, 3);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('prepara y agrega un borrador en una pantalla móvil', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(ArcadeApp(repository: DemoDraftRepository()));
+    await tester.pumpAndSettle();
+    expect(find.text('Nuevo comprobante'), findsOneWidget);
+    expect(find.text('Comprobantes'), findsOneWidget);
+    expect(find.text('Comprobantes autorizados'), findsNothing);
+    expect(find.text('Inicio'), findsNothing);
+    expect(find.text('Borradores'), findsNothing);
+    expect(find.text('Plantillas'), findsNothing);
+    expect(find.text('Demostración'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Más opciones'));
+    await tester.pumpAndSettle();
+    expect(find.text('Plantillas'), findsOneWidget);
+    await tester.tap(find.text('Borradores'));
+    await tester.pumpAndSettle();
+    expect(find.text('Borradores'), findsNothing);
+    await tester.tap(find.text('Nuevo borrador'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<Client>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Estudio Jacarandá').last);
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'Diseño y revisión');
+    await tester.enterText(fields.at(1), '1,5');
+    await tester.enterText(fields.at(2), '12,35');
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.text('Agregar borrador'));
+    expect(find.text(r'$ 18,53'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('¿Guardar como borrador?'), findsOneWidget);
+    await tester.tap(find.text('Guardar borrador'));
+    await tester.pumpAndSettle();
+    expect(find.text('Diseño y revisión'), findsOneWidget);
+    expect(find.text(r'$ 18,53'), findsOneWidget);
+    await tester.tap(find.text('Editar'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextFormField).first,
+      'Diseño actualizado',
+    );
+    await tester.ensureVisible(find.text('Guardar cambios'));
+    await tester.tap(find.text('Guardar cambios'));
+    await tester.pumpAndSettle();
+    expect(find.text('Diseño actualizado'), findsOneWidget);
+    await tester.tap(find.text('Eliminar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Eliminar borrador'), findsOneWidget);
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    final simulate = find.text('Simular emisión');
+    await tester.ensureVisible(simulate);
+    await tester.tap(simulate);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Comprobantes'));
+    await tester.pumpAndSettle();
+    expect(find.text('00001-00000001'), findsOneWidget);
+    expect(find.text('Diseño actualizado'), findsNothing);
+  });
+
+  testWidgets('muestra opciones secundarias y configuración en escritorio', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(ArcadeApp(repository: DemoDraftRepository()));
+    await tester.pumpAndSettle();
+    expect(find.text('Plantillas'), findsNothing);
+    await tester.tap(find.byTooltip('Más opciones'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Plantillas'));
+    await tester.pumpAndSettle();
+    expect(find.text('Facturas'), findsOneWidget);
+    expect(find.text('Emails'), findsOneWidget);
+    expect(find.text('WhatsApps'), findsOneWidget);
+    await tester.tap(find.text('Emails'));
+    await tester.pumpAndSettle();
+    expect(find.text('Default'), findsOneWidget);
+    expect(find.byType(SelectableText), findsOneWidget);
+    await tester.tap(find.text('Cerrar'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Más opciones'), findsOneWidget);
+    await tester.tap(find.text('Configuración'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cómo eliminar mis datos'));
+    await tester.pumpAndSettle();
+    expect(find.text('Peligro: eliminación manual de datos'), findsOneWidget);
+    await tester.tap(find.text('Cerrar'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+}
+
+final class _TestWorkspace implements Workspace {
+  _TestWorkspace({
+    this.certificate,
+    this.initialStatus = ConnectionStatus.unlinked,
+  });
+
+  final ConnectionStatus initialStatus;
+
+  ArcaCertificateStatus? certificate;
+  int certificateChecks = 0;
+  final _drafts = DemoDraftRepository();
+  final _issuedInvoices = <IssuedInvoice>[];
+  InvoiceDraft? lastIssuedDraft;
+  final credited = <CreditNoteReference, BigInt?>{};
+  final _clients = <Client>[];
+  @override
+  bool get isConfigured => true;
+
+  @override
+  PadronService? get padron => null;
+
+  @override
+  Future<CreditBalanceSnapshot> creditBalances() async =>
+      (issuer: '20100000017', totals: Map.of(credited), invoiceTypes: {11});
+
+  @override
+  Future<InvoiceDraft> prepareCreditNote(IssuedInvoice invoice) async =>
+      InvoiceDraft.withItems(
+        client: lastIssuedDraft!.client,
+        items: lastIssuedDraft!.items,
+        creditNoteFor: (
+          documentType: invoice.id.documentType,
+          pointOfSale: invoice.id.pointOfSale,
+          number: invoice.id.number,
+        ),
+      );
+
+  @override
+  Future<InvoiceLogo?> invoiceLogo() async => null;
+
+  @override
+  Future<void> setInvoiceLogo(InvoiceLogo? logo) async {}
+
+  @override
+  Future<Uint8List> invoicePdf(IssuedInvoice invoice) async {
+    if (pdfError case final error?) throw error;
+    return Uint8List(0);
+  }
+
+  Exception? pdfError;
+
+  @override
+  Future<List<int>> billingPointsOfSale({bool monotributeOnly = false}) async =>
+      [1];
+
+  @override
+  Future<int> arcadeBillingPoint() async => 6;
+
+  @override
+  Future<bool> invoicesRequireVat() async => false;
+
+  @override
+  Future<ReceiverVatSelection> invoiceCVat(
+    String? taxId, {
+    CreditNoteReference? creditNoteFor,
+  }) async => (
+    options: [(id: 5, label: 'Consumidor Final')],
+    detected: null,
+    suggested: null,
+    manualSelectionReason: 'Elegí la condición del receptor.',
+    originalRate: null,
+  );
+
+  @override
+  Future<void> updateClient(Client client) async {}
+
+  @override
+  Future<void> deleteClient(String id) async {}
+
+  @override
+  Future<List<List<String>>> clientGroups() async => [];
+
+  @override
+  Future<Map<String, String>> clientGroupNames() async => {};
+
+  @override
+  Future<void> addClientGroup(List<String> path) async {}
+
+  @override
+  Future<bool> hasIssuerDetails() async => issuerDetailsConfigured;
+
+  bool issuerDetailsConfigured = false;
+  InvoiceCDetails? lastIssueDetails;
+
+  @override
+  Future<({String address, String saleTerms})> invoiceReceiverDetails(
+    Client client,
+  ) async => (address: client.address ?? '', saleTerms: 'Contado');
+
+  @override
+  Future<InvoiceIssueResult> issueInvoiceC(
+    InvoiceDraft draft,
+    InvoiceCDetails details,
+  ) async {
+    lastIssuedDraft = draft;
+    lastIssueDetails = details;
+    if (draft.creditNoteFor case final reference?) {
+      credited[reference] =
+          (credited[reference] ?? BigInt.zero) + draft.subtotal.cents;
+    }
+    _issuedInvoices.add(
+      IssuedInvoice(
+        id: FiscalRequestId(
+          issuer: '20100000017',
+          pointOfSale: 6,
+          documentType: draft.creditNoteFor == null ? 11 : 13,
+          number: 1,
+        ),
+        cae: '12345678901234',
+        customer: draft.client.name,
+        receiverTaxId: draft.client.taxId,
+        total: draft.subtotal,
+      ),
+    );
+    return (
+      message: draft.creditNoteFor == null
+          ? 'Factura C de prueba autorizada.'
+          : 'Nota de crédito C de prueba autorizada.',
+      invoice: _issuedInvoices.last,
+    );
+  }
+
+  @override
+  Future<WorkspaceConnection> restore() async =>
+      WorkspaceConnection(initialStatus);
+
+  @override
+  Future<WorkspaceConnection> connect() async => const WorkspaceConnection(
+    ConnectionStatus.linked,
+    account: 'Usuario de ejemplo',
+    canDisconnect: true,
+  );
+
+  @override
+  Future<WorkspaceConnection> disconnect() async => const WorkspaceConnection(
+    ConnectionStatus.unlinked,
+    account: 'Usuario de ejemplo',
+  );
+
+  @override
+  Future<List<InvoiceDraft>> list() => _drafts.list();
+
+  @override
+  Future<void> save(InvoiceDraft draft) => _drafts.save(draft);
+
+  @override
+  Future<void> replace(InvoiceDraft original, InvoiceDraft replacement) =>
+      _drafts.replace(original, replacement);
+
+  @override
+  Future<void> delete(InvoiceDraft draft) => _drafts.delete(draft);
+
+  @override
+  Future<List<Client>> clients() async => List.unmodifiable(_clients);
+
+  @override
+  Future<void> addClient(Client client) async => _clients.add(client);
+
+  @override
+  Future<List<Product>> products() async => [..._products];
+  final _products = <Product>[];
+
+  @override
+  Future<Map<String, String>> productGroups() async => {..._productGroups};
+  final _productGroups = <String, String>{};
+
+  @override
+  Future<void> addProductGroup(String name) async {
+    _productGroups['00000000-0000-7000-8000-000000000010'] = name;
+  }
+
+  @override
+  Future<void> addProduct(
+    String description,
+    Money price,
+    String? sku, {
+    String? groupId,
+  }) async => _products.add(
+    Product(
+      id: '${_products.length + 1}',
+      description: description,
+      unitPrice: price,
+      sku: sku,
+      groupId: groupId,
+      groupName: _productGroups[groupId],
+    ),
+  );
+
+  @override
+  Future<void> updateProduct(Product product) async {
+    _products[_products.indexWhere((item) => item.id == product.id)] = Product(
+      id: product.id,
+      description: product.description,
+      unitPrice: product.unitPrice,
+      sku: product.sku,
+      groupId: product.groupId,
+      groupName: _productGroups[product.groupId],
+    );
+  }
+
+  @override
+  Future<void> deleteProduct(String id) async =>
+      _products.removeWhere((item) => item.id == id);
+
+  @override
+  Future<ArcaCertificateStatus?> checkArcaCertificate() async {
+    certificateChecks++;
+    return certificate;
+  }
+
+  @override
+  Future<Uri> configureArcaCertificate(
+    String cuit,
+    String password, {
+    SelectArcaPointOfSale? selectPointOfSale,
+    ConfirmIssuerDetails? confirmIssuerDetails,
+  }) async => Uri.https('drive.google.com', '/drive/folders/test');
+
+  @override
+  Future<void> editIssuerDetails(
+    ConfirmIssuerDetails confirm,
+    RequestArcaPassword requestPassword,
+  ) async {}
+
+  @override
+  Future<int?> configureArcaPointOfSale(
+    String cuit,
+    String password,
+    SelectArcaPointOfSale select,
+  ) async => 1;
+
+  @override
+  Future<Uint8List> exportDriveBackup() async => Uint8List(0);
+
+  @override
+  Future<void> importDriveBackup(Uint8List bytes) async {}
+
+  @override
+  Future<void> clearLocalCsv() async => _clients.clear();
+
+  @override
+  Future<Uint8List> exportArcaCertificate() async => Uint8List(0);
+
+  @override
+  Future<void> removeArcaCertificate() async {
+    certificate = null;
+  }
+
+  SyncInterval syncInterval = defaultSyncInterval;
+  int catalogSyncs = 0;
+  Future<void>? catalogSyncGate;
+  @override
+  Future<SyncInterval> readSyncInterval() async => syncInterval;
+
+  @override
+  Future<void> saveSyncInterval(SyncInterval interval) async {
+    syncInterval = interval;
+  }
+
+  @override
+  Future<void> syncCatalogs() async {
+    catalogSyncs++;
+    await catalogSyncGate;
+  }
+
+  @override
+  Future<InvoiceIndex> cachedInvoices() => syncInvoices();
+
+  @override
+  Future<InvoiceIndex> syncInvoices() async =>
+      DemoInvoiceIndex(_issuedInvoices);
+
+  @override
+  Future<int> pendingCount() async => _clients.length;
+}
+
+final class _TestConfigurationWorkspace extends _TestWorkspace
+    implements ConfigurableWorkspace {
+  _TestConfigurationWorkspace()
+    : super(
+        initialStatus: ConnectionStatus.linked,
+        certificate: (cuit: '20000000000', expiresAt: DateTime.utc(2030)),
+      );
+
+  var language = 'en';
+
+  @override
+  bool includeSkuOnInvoice = false;
+
+  @override
+  Future<void> saveIncludeSkuOnInvoice(bool value) async {
+    includeSkuOnInvoice = value;
+  }
+
+  @override
+  bool priceIncludesVat = false;
+
+  @override
+  Future<String> loadLanguage(String systemLanguage) async => language;
+
+  @override
+  Future<void> saveLanguage(String value) async {
+    language = value;
+  }
+
+  @override
+  Future<void> savePriceIncludesVat(bool value) async {
+    priceIncludesVat = value;
+  }
+}
+
+base mixin _TestGmailState on _TestWorkspace implements GmailWorkspace {
+  String? sender;
+  final sentEmails = <({String address, String subject, String body})>[];
+
+  @override
+  Future<String?> gmailSender() async => sender;
+
+  @override
+  Future<void> configureGmail(String address) async {
+    sender = address;
+  }
+
+  @override
+  Future<void> disconnectGmail() async {
+    sender = null;
+  }
+
+  @override
+  Future<Client?> invoiceEmailClient(IssuedInvoice invoice) async =>
+      _clients.where((client) => client.name == invoice.customer).singleOrNull;
+
+  @override
+  Future<void> sendInvoiceEmail(
+    IssuedInvoice invoice, {
+    required String address,
+    required String subject,
+    required String body,
+  }) async {
+    sentEmails.add((address: address, subject: subject, body: body));
+  }
+}
+
+final class _TestMailWorkspace extends _TestWorkspace
+    with _TestGmailState
+    implements TemplateWorkspace {
+  _TestMailWorkspace() : super(initialStatus: ConnectionStatus.linked);
+
+  final _templates = <String, DocumentTemplate>{};
+
+  @override
+  Future<List<DocumentTemplate>> templates() async =>
+      _templates.values.toList();
+
+  @override
+  Future<void> saveTemplate(DocumentTemplate template) async {
+    final id = template.id.isNotEmpty ? template.id : '${_templates.length}';
+    _templates[id] = (
+      id: id,
+      kind: template.kind,
+      label: template.label,
+      subject: template.subject,
+      body: template.body,
+    );
+  }
+
+  @override
+  Future<void> deleteTemplate(String id) async {
+    _templates.remove(id);
+  }
+}
+
+final class _TestBulkWorkspace extends _TestConfigurationWorkspace
+    with _TestGmailState
+    implements BillingStatisticsWorkspace {
+  _TestBulkWorkspace() {
+    language = 'es';
+  }
+
+  final batchDetails = <InvoiceCDetails>[];
+
+  @override
+  Future<InvoiceIssueResult> issueInvoiceC(
+    InvoiceDraft draft,
+    InvoiceCDetails details,
+  ) async {
+    final result = await super.issueInvoiceC(draft, details);
+    batchDetails.add(details);
+    return result;
+  }
+
+  @override
+  bool useBillingStatistics = true;
+
+  @override
+  Future<void> saveUseBillingStatistics(bool value) async {
+    useBillingStatistics = value;
+  }
+
+  @override
+  Future<BillingStatistics> billingStatistics() async =>
+      const BillingStatistics(
+        customers: {'a': 5, 'b': 4, 'c': 3, 'd': 1},
+        products: {
+          'a': {'id:1': 5},
+        },
+      );
+}
+
+final class _TestStartupProfileWorkspace extends _TestProfileWorkspace
+    implements StartupProfilePreferences, StartupProfileCache {
+  Future<void>? restoreGate;
+
+  @override
+  Future<WorkspaceConnection> restore() async {
+    await restoreGate;
+    return super.restore();
+  }
+
+  @override
+  Future<LocalStartupProfile?> readStartupProfile() async =>
+      defaultProfile == '20100000025'
+      ? LocalStartupProfile(
+          cuit: '20100000025',
+          index: DemoInvoiceIndex(const []),
+          loadClients: () async => const [
+            Client(id: 'cached', name: 'Cliente disponible en caché'),
+          ],
+          loadGroups: () async => const [],
+          loadProducts: () async => const [],
+          loadDrafts: () async => const [],
+          loadTemplates: () async => const [],
+        )
+      : null;
+
+  @override
+  String? defaultProfile = '20100000025';
+
+  @override
+  Future<String?> loadDefaultProfile() async => defaultProfile;
+
+  @override
+  Future<void> saveDefaultProfile(String cuit) async => defaultProfile = cuit;
+}
+
+final class _TestProfileWorkspace extends _TestWorkspace
+    implements WorkspaceProfiles {
+  _TestProfileWorkspace() : super(initialStatus: ConnectionStatus.linked);
+  @override
+  String? activeProfile;
+  @override
+  final profiles = ['20100000017', '20100000025'];
+
+  final passwords = {'20100000017': 'clave', '20100000025': ''};
+
+  @override
+  Future<bool> requiresProfilePassword(String cuit) async =>
+      passwords[cuit] != '';
+
+  @override
+  Future<WorkspaceConnection> changeProfilePassword(
+    String cuit,
+    String current,
+    String replacement,
+  ) async {
+    if (passwords[cuit] != current)
+      throw const WorkspaceFailure('Contraseña incorrecta.');
+    passwords[cuit] = replacement;
+    return restore();
+  }
+
+  @override
+  Future<WorkspaceConnection> switchProfile(
+    String cuit,
+    String password,
+  ) async {
+    if (password != passwords[cuit]) {
+      throw const WorkspaceFailure('Contraseña incorrecta.');
+    }
+    activeProfile = cuit;
+    certificate = (cuit: cuit, expiresAt: DateTime(2035));
+    return restore();
+  }
+
+  @override
+  Future<WorkspaceConnection> deleteProfile(
+    String cuit,
+    String password,
+  ) async {
+    if (password != passwords[cuit])
+      throw const WorkspaceFailure('Contraseña incorrecta.');
+    profiles.remove(cuit);
+    if (activeProfile == cuit) activeProfile = null;
+    return restore();
+  }
+
+  @override
+  Future<WorkspaceConnection> createProfile(String cuit, String password) =>
+      throw UnimplementedError();
+}

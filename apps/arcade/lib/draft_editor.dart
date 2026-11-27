@@ -1,0 +1,671 @@
+import 'package:arca_client/arca_client.dart';
+import 'package:billing_domain/billing_domain.dart';
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'ui_words.dart';
+import 'billing_statistics.dart';
+
+import 'client_lookup.dart';
+import 'client_details_dialog.dart';
+
+class DraftEditor extends StatefulWidget {
+  const DraftEditor({
+    super.key,
+    required this.clients,
+    required this.demo,
+    this.products = const [],
+    this.original,
+    this.prefill,
+    this.padron,
+    this.trace,
+    this.issue,
+    this.clientGroups = const [],
+    this.billingStatistics,
+    this.saveClient,
+  });
+
+  final List<Client> clients;
+  final List<List<String>> clientGroups;
+  final Future<void> Function(Client)? saveClient;
+  final List<Product> products;
+  final Future<BillingStatistics> Function()? billingStatistics;
+  final InvoiceDraft? original;
+  final InvoiceDraft? prefill;
+  final bool demo;
+  final PadronService? padron;
+  final void Function(String)? trace;
+  final Future<bool> Function(InvoiceDraft)? issue;
+
+  @override
+  State<DraftEditor> createState() => _DraftEditorState();
+}
+
+class _DraftEditorState extends State<DraftEditor> {
+  final _form = GlobalKey<FormState>();
+  late final _lines = [
+    if (_initial case final original?)
+      for (final item in original.items) _DraftLine(item, widget.products)
+    else
+      _DraftLine(),
+  ];
+  InvoiceDraft? get _initial => widget.original ?? widget.prefill;
+  late bool _credit = _initial?.creditNoteFor != null;
+  late int _associatedType = _initial?.creditNoteFor?.documentType ?? 11;
+  late final _associatedPoint = TextEditingController(
+    text: _initial?.creditNoteFor?.pointOfSale.toString(),
+  );
+  late final _associatedNumber = TextEditingController(
+    text: _initial?.creditNoteFor?.number.toString(),
+  );
+  late final _clients = [...widget.clients];
+  Client? _client;
+  BillingStatistics? _statistics;
+  late final List<String?> _initialFields;
+  bool _confirmingExit = false;
+  bool _issuing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_initial case final original?) {
+      final existing = _clients
+          .where((value) => value.id == original.client.id)
+          .firstOrNull;
+      if (existing == null) _clients.add(original.client);
+      _client = existing ?? original.client;
+    }
+    _initialFields = _fields;
+    widget.billingStatistics?.call().then<void>((value) {
+      if (!mounted) return;
+      setState(() {
+        _statistics = value;
+        _suggestProduct();
+      });
+    }, onError: (Object _, StackTrace _) {});
+  }
+
+  List<Product> get _rankedProducts {
+    final statistics = _statistics;
+    final client = _client;
+    return statistics == null || client == null
+        ? widget.products
+        : rankBillingProducts(statistics, client, widget.products);
+  }
+
+  void _suggestProduct() {
+    final statistics = _statistics;
+    final client = _client;
+    if (statistics == null ||
+        client == null ||
+        _credit ||
+        _initial != null ||
+        _lines.length != 1 ||
+        _lines.first.description.text.isNotEmpty ||
+        _lines.first.price.text.isNotEmpty)
+      return;
+    final best = _rankedProducts.firstOrNull;
+    if (best != null && billingProductCount(statistics, client, best) > 0) {
+      _lines.first.select(best);
+    }
+  }
+
+  void _selectClient(Client? client) {
+    setState(() {
+      _client = client;
+      _suggestProduct();
+    });
+  }
+
+  List<String?> get _fields => [
+    _client?.id,
+    _credit.toString(),
+    if (_credit) ...[
+      _associatedType.toString(),
+      _associatedPoint.text,
+      _associatedNumber.text,
+    ],
+    for (final line in _lines) ...[
+      line.product?.id.toString(),
+      line.description.text,
+      line.quantity.text,
+      line.price.text,
+      line.sku.text,
+    ],
+  ];
+
+  Future<void> _leave() async {
+    if (_confirmingExit || _issuing) return;
+    if (listEquals(_initialFields, _fields)) {
+      Navigator.pop(context);
+      return;
+    }
+    _confirmingExit = true;
+    final save = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const UiText('¿Guardar como borrador?'),
+        content: const UiText('Podés retomar el comprobante desde Borradores.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const UiText('Seguir editando'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const UiText('Descartar cambios'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const UiText('Guardar borrador'),
+          ),
+        ],
+      ),
+    );
+    _confirmingExit = false;
+    if (!mounted || save == null) return;
+    if (save) {
+      _submit();
+    } else {
+      Navigator.pop(context);
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final line in _lines) {
+      line.dispose();
+    }
+    _associatedPoint.dispose();
+    _associatedNumber.dispose();
+    super.dispose();
+  }
+
+  Money? get _subtotal {
+    Money? total;
+    for (final line in _lines) {
+      final item = line.item;
+      if (item == null) return null;
+      final subtotal = item.subtotal;
+      total = total == null ? subtotal : total + subtotal;
+    }
+    return total;
+  }
+
+  Future<void> _lookup(PadronService padron) async {
+    final found = await showDialog<Client>(
+      context: context,
+      builder: (_) => ClientLookup(padron: padron, trace: widget.trace),
+    );
+    if (!mounted || found == null) return;
+    final existing = _clients
+        .where((client) => client.taxId == found.taxId)
+        .firstOrNull;
+    if (existing != null) {
+      _selectClient(existing);
+      return;
+    }
+    final client = await showClientDetails(context, found, widget.clientGroups);
+    if (!mounted || client == null) return;
+    try {
+      await widget.saveClient?.call(client);
+    } on Exception {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: UiText('No se pudo guardar el cliente.')),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _clients.add(client);
+      _client = client;
+      _suggestProduct();
+    });
+  }
+
+  InvoiceDraft? _validatedDraft() {
+    if (!_form.currentState!.validate()) return null;
+    return InvoiceDraft.withItems(
+      client: _client!,
+      localId: widget.original?.localId,
+      creditNoteFor: _credit
+          ? (
+              documentType: _associatedType,
+              pointOfSale: int.parse(_associatedPoint.text.trim()),
+              number: int.parse(_associatedNumber.text.trim()),
+            )
+          : null,
+      templateId: _initial?.templateId,
+      templateVersion: _initial?.templateVersion,
+      items: [for (final line in _lines) line.item!],
+    );
+  }
+
+  void _submit() {
+    final draft = _validatedDraft();
+    if (draft != null) Navigator.pop(context, draft);
+  }
+
+  Future<void> _issue() async {
+    if (_issuing) return;
+    final draft = _validatedDraft();
+    if (draft == null) return;
+    setState(() => _issuing = true);
+    try {
+      final issued = await widget.issue!(draft);
+      if (mounted && issued) Navigator.pop(context);
+    } finally {
+      if (mounted) setState(() => _issuing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return PopScope<InvoiceDraft>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _leave();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: BackButton(onPressed: _leave),
+          title: UiText(
+            widget.original == null ? 'Nuevo comprobante' : 'Editar borrador',
+          ),
+        ),
+        body: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 650),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Form(
+                      key: _form,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          UiText(
+                            'Datos del comprobante',
+                            style: text.titleLarge,
+                          ),
+                          if (widget.demo)
+                            const UiText(
+                              'Usá datos ficticios en esta demostración.',
+                            ),
+                          const SizedBox(height: 20),
+                          DropdownButtonFormField<bool>(
+                            initialValue: _credit,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              label: UiText('Tipo de comprobante'),
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                value: false,
+                                child: UiText('Factura'),
+                              ),
+                              DropdownMenuItem(
+                                value: true,
+                                child: UiText('Nota de crédito'),
+                              ),
+                            ],
+                            onChanged: widget.prefill == null
+                                ? (value) => setState(() => _credit = value!)
+                                : null,
+                          ),
+                          const SizedBox(height: 16),
+                          if (_credit) ...[
+                            if (widget.prefill != null)
+                              const UiText(
+                                'Quitá los ítems que no querés acreditar y ajustá las cantidades o los importes de los demás.',
+                              ),
+                            DropdownButtonFormField<int>(
+                              initialValue: _associatedType,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                label: UiText('Tipo de factura asociada'),
+                              ),
+                              items: const [
+                                DropdownMenuItem(
+                                  value: 1,
+                                  child: UiText('Factura A'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 6,
+                                  child: UiText('Factura B'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 11,
+                                  child: UiText('Factura C'),
+                                ),
+                              ],
+                              onChanged: widget.prefill == null
+                                  ? (value) =>
+                                        setState(() => _associatedType = value!)
+                                  : null,
+                            ),
+                            if (_associatedType != 11)
+                              UiText(
+                                _associatedType == 1
+                                    ? 'Ingresá los importes a acreditar sin IVA.'
+                                    : 'Ingresá los importes a acreditar con IVA incluido.',
+                              ),
+                            const SizedBox(height: 12),
+                            _referenceField(
+                              _associatedPoint,
+                              'Punto de venta de la factura original',
+                              99999,
+                            ),
+                            const SizedBox(height: 12),
+                            _referenceField(
+                              _associatedNumber,
+                              'Número de la factura original',
+                              99999999,
+                            ),
+                            const SizedBox(height: 16),
+                          ],
+                          DropdownButtonFormField<Client>(
+                            key: ValueKey(_client?.id),
+                            initialValue: _client,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              label: UiText('Cliente'),
+                            ),
+                            items: [
+                              for (final client in _clients)
+                                DropdownMenuItem(
+                                  value: client,
+                                  child: Text(client.name),
+                                ),
+                            ],
+                            onChanged: _selectClient,
+                            validator: (client) => client == null
+                                ? uiWords(context, 'Elegí un cliente.')
+                                : null,
+                          ),
+                          if (widget.padron case final padron?)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton(
+                                onPressed: () => _lookup(padron),
+                                child: const UiText(
+                                  'Buscar cliente por DNI o CUIT/CUIL',
+                                ),
+                              ),
+                            ),
+                          for (final line in _lines) _lineFields(context, line),
+                          if (widget.prefill == null)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: () =>
+                                    setState(() => _lines.add(_DraftLine())),
+                                icon: const Icon(Icons.add),
+                                label: const UiText('Agregar ítem'),
+                              ),
+                            ),
+                          if (!_credit || _associatedType == 11)
+                            const Padding(
+                              padding: EdgeInsets.only(top: 8),
+                              child: UiText(
+                                'En comprobantes C, el precio ingresado es final y el IVA no se discrimina.',
+                              ),
+                            ),
+                          const Divider(),
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            spacing: 12,
+                            runSpacing: 8,
+                            children: [
+                              UiText('Subtotal', style: text.titleMedium),
+                              Text(
+                                _subtotal?.display ?? '—',
+                                style: text.titleMedium,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 20),
+                          FilledButton(
+                            onPressed: _issuing
+                                ? null
+                                : widget.issue == null
+                                ? _submit
+                                : _issue,
+                            child: UiText(
+                              _issuing
+                                  ? 'Procesando…'
+                                  : widget.issue != null
+                                  ? (_credit
+                                        ? switch (_associatedType) {
+                                            1 => 'Emitir Nota de crédito A',
+                                            6 => 'Emitir Nota de crédito B',
+                                            _ => 'Emitir Nota de crédito C',
+                                          }
+                                        : 'Emitir factura')
+                                  : widget.original == null
+                                  ? 'Agregar borrador'
+                                  : 'Guardar cambios',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _referenceField(
+    TextEditingController controller,
+    String label,
+    int max,
+  ) => TextFormField(
+    controller: controller,
+    readOnly: widget.prefill != null,
+    keyboardType: TextInputType.number,
+    decoration: InputDecoration(label: UiText(label)),
+    validator: (value) {
+      final number = int.tryParse(value?.trim() ?? '');
+      return number == null || number < 1 || number > max
+          ? uiWords(context, 'Ingresá un número válido.')
+          : null;
+    },
+  );
+
+  Widget _lineFields(BuildContext context, _DraftLine line) {
+    final quantity = TextFormField(
+      controller: line.quantity,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      decoration: const InputDecoration(label: UiText('Cantidad')),
+      onChanged: (_) => setState(() {}),
+      validator: (value) {
+        final entered = Quantity.tryParse(value!);
+        if (entered == null) {
+          return uiWords(
+            context,
+            'Usá un valor mayor a 0 con hasta 3 decimales.',
+          );
+        }
+        final source = line.sourceItem;
+        if (widget.prefill != null &&
+            source != null &&
+            entered.thousandths > source.quantity.thousandths) {
+          return uiWords(
+            context,
+            'La cantidad supera la facturada en este ítem.',
+          );
+        }
+        return null;
+      },
+    );
+    final price = TextFormField(
+      controller: line.price,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      decoration: const InputDecoration(label: UiText('Precio unitario (ARS)')),
+      onChanged: (_) => setState(() {}),
+      validator: (value) {
+        if (Money.tryParse(value!) == null) {
+          return uiWords(context, 'Ingresá un importe con hasta 2 decimales.');
+        }
+        final source = line.sourceItem;
+        final subtotal = line.item?.subtotal;
+        if (widget.prefill != null &&
+            source != null &&
+            subtotal != null &&
+            subtotal.cents > source.subtotal.cents) {
+          return uiWords(
+            context,
+            'El importe supera el total facturado de este ítem.',
+          );
+        }
+        return null;
+      },
+    );
+    return Padding(
+      key: ObjectKey(line),
+      padding: const EdgeInsets.only(top: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_lines.length > 1)
+            Align(
+              alignment: Alignment.centerRight,
+              child: IconButton(
+                tooltip: uiWords(context, 'Quitar ítem'),
+                onPressed: () {
+                  setState(() => _lines.remove(line));
+                  WidgetsBinding.instance.addPostFrameCallback(
+                    (_) => line.dispose(),
+                  );
+                },
+                icon: const Icon(Icons.close),
+              ),
+            ),
+          if (widget.prefill == null && widget.products.isNotEmpty) ...[
+            DropdownButtonFormField<Product>(
+              key: ValueKey(line.product?.id),
+              initialValue: line.product,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                label: UiText('Producto del catálogo'),
+              ),
+              items: [
+                const DropdownMenuItem(
+                  value: null,
+                  child: UiText('Nuevo producto'),
+                ),
+                for (final product in _rankedProducts)
+                  DropdownMenuItem(
+                    value: product,
+                    child: Text(product.description),
+                  ),
+              ],
+              onChanged: (product) => setState(() => line.select(product)),
+            ),
+            const SizedBox(height: 16),
+          ],
+          TextFormField(
+            controller: line.description,
+            readOnly: widget.prefill != null,
+            maxLength: 100,
+            decoration: const InputDecoration(label: UiText('Concepto')),
+            validator: (value) => value!.trim().isEmpty
+                ? uiWords(context, 'Ingresá un concepto.')
+                : null,
+          ),
+          LayoutBuilder(
+            builder: (context, constraints) => constraints.maxWidth < 460
+                ? Column(
+                    children: [quantity, const SizedBox(height: 16), price],
+                  )
+                : Row(
+                    children: [
+                      Expanded(child: quantity),
+                      const SizedBox(width: 16),
+                      Expanded(child: price),
+                    ],
+                  ),
+          ),
+          if (widget.prefill == null &&
+              !widget.demo &&
+              line.product == null) ...[
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: line.sku,
+              decoration: const InputDecoration(
+                label: UiText('SKU (opcional)'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _DraftLine {
+  _DraftLine([this.sourceItem, List<Product> products = const []]) {
+    final item = sourceItem;
+    if (item == null) return;
+    product = products.where((value) => value.id == item.productId).firstOrNull;
+    description.text = item.description;
+    final units = item.quantity.thousandths.toString().padLeft(4, '0');
+    quantity.text =
+        '${units.substring(0, units.length - 3)},${units.substring(units.length - 3)}';
+    price.text = item.unitPrice.display.substring(2);
+    sku.text = item.sku ?? '';
+  }
+
+  final InvoiceItem? sourceItem;
+
+  final description = TextEditingController();
+  final quantity = TextEditingController(text: '1');
+  final price = TextEditingController();
+  final sku = TextEditingController();
+  Product? product;
+
+  void select(Product? value) {
+    product = value;
+    if (value == null) {
+      description.clear();
+      price.clear();
+      sku.clear();
+      return;
+    }
+    description.text = value.description;
+    price.text = value.unitPrice.display.substring(2);
+    sku.text = value.sku ?? '';
+  }
+
+  InvoiceItem? get item {
+    final quantityValue = Quantity.tryParse(quantity.text);
+    final unitPrice = Money.tryParse(price.text);
+    if (quantityValue == null || unitPrice == null) return null;
+    return InvoiceItem(
+      description: description.text.trim(),
+      quantity: quantityValue,
+      unitPrice: unitPrice,
+      productId: product?.id,
+      sku: sku.text.trim(),
+      updateCatalogPrice: product?.unitPrice.cents != unitPrice.cents,
+    );
+  }
+
+  void dispose() {
+    description.dispose();
+    quantity.dispose();
+    price.dispose();
+    sku.dispose();
+  }
+}

@@ -1,0 +1,6 @@
+name: billing_domain
+description: Dominio de facturación de ARCAde.
+publish_to: none
+environment:
+  sdk: ^3.14.0
+resolution: workspace

@@ -1,0 +1,11 @@
+.dart_tool/
+/.tooling/
+.flutter-plugins-dependencies
+build/
+**/android/local.properties
+**/android/key.properties
+/dist/
+.DS_Store
+/compilers/**/dev_keys/
+/compilers/**/.dev_keys-*/
+/compilers/.build.lock

@@ -1,0 +1,14 @@
+name: arca_client
+description: Cliente SOAP y simulador fiscal para ARCAde.
+publish_to: none
+environment:
+  sdk: ^3.14.0
+resolution: workspace
+dependencies:
+  html: ^0.15.7
+  http: ^1.6.0
+  http_parser: ^4.1.2
+  path: ^1.9.1
+  xml: ^6.6.1
+  billing_domain:
+    path: ../billing_domain

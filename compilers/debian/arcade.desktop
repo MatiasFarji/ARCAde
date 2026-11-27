@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=ARCAde
+Comment=Facturador argentino
+Exec=/usr/bin/arcade
+TryExec=/usr/bin/arcade
+Icon=com.mattkingst.arcade
+Terminal=false
+Categories=Office;Finance;
+StartupNotify=true
+StartupWMClass=com.mattkingst.arcade
