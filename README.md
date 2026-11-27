@@ -53,6 +53,7 @@ ARCAde se ejecuta en tu dispositivo y funciona sin un servidor de ARCAde. Mantie
 
 ## Documentación
 
+- [Política de privacidad](docs/privacidad.md)
 - [Usar el modo demo](docs/demo.md)
 - [Preparar el entorno y compilar por plataforma](compilers/README.md)
 
