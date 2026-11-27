@@ -11,3 +11,4 @@ La aplicación se ejecuta en tu dispositivo. Si vinculás Google Drive, ARCAde s
 - [Descargar ARCAde](https://github.com/MatiasFarji/ARCAde/releases/latest)
 - [Código fuente y documentación](https://github.com/MatiasFarji/ARCAde)
 - [Política de privacidad](privacidad.html)
+- [Condiciones del Servicio](condiciones.html)
