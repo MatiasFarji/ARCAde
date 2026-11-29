@@ -87,7 +87,7 @@ class _TemplateCatalogState extends State<TemplateCatalog> {
 
   Future<void> _delete(DocumentTemplate template) async {
     final workspace = widget.workspace;
-    if (workspace == null || _busy || template.id == defaultEmailTemplateId)
+    if (workspace == null || _busy || isDefaultTemplate(template.id))
       return;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -195,7 +195,7 @@ class _TemplateCatalogState extends State<TemplateCatalog> {
                               onPressed: _busy ? null : () => _edit(template),
                               icon: const Icon(Icons.edit_outlined),
                             ),
-                            if (template.id != defaultEmailTemplateId)
+                            if (!isDefaultTemplate(template.id))
                               IconButton(
                                 tooltip: uiWords(context, 'Eliminar plantilla'),
                                 onPressed: _busy

@@ -16,6 +16,7 @@ import 'package:arcade/invoice_index.dart';
 import 'package:arcade/invoice_search.dart';
 import 'package:arcade/invoice_pdf.dart';
 import 'package:arcade/workspace.dart';
+import 'package:arcade/whatsapp_pairing_dialog.dart';
 import 'package:arcade/workspace_profiles.dart';
 import 'package:billing_domain/billing_domain.dart';
 import 'package:material_ui/material_ui.dart';
@@ -25,6 +26,69 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 
 void main() {
+  testWidgets('WhatsApp settings expose direct unlink and diagnostic reset', (
+    tester,
+  ) async {
+    final workspace = _PairingWorkspace()..address = 'stored';
+    await tester.pumpWidget(
+      ArcadeApp(repository: workspace, workspace: workspace),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Configuración').last);
+    await tester.pumpAndSettle();
+    final force = find.text('Forzar desvinculación local');
+    final unlink = find.text('Desvincular WhatsApp');
+    final configure = find.text('Configurar WhatsApp');
+    expect(force, findsNothing);
+    expect(configure, findsNothing);
+    expect(unlink, findsOneWidget);
+    await tester.ensureVisible(unlink);
+    await tester.tap(unlink);
+    await tester.pumpAndSettle();
+    expect(workspace.address, 'stored');
+    for (final key in [
+      LogicalKeyboardKey.digit1,
+      LogicalKeyboardKey.digit3,
+      LogicalKeyboardKey.digit3,
+      LogicalKeyboardKey.digit7,
+    ]) {
+      await tester.sendKeyEvent(key);
+    }
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(force);
+    await tester.tap(force);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Borrar autorización local'));
+    await tester.pumpAndSettle();
+    expect(workspace.address, isNull);
+    expect(unlink, findsNothing);
+    expect(configure, findsOneWidget);
+  });
+
+  testWidgets(
+    'Android defaults to telephone pairing and bundles both guide screenshots',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WhatsAppPairingDialog(workspace: _PairingWorkspace()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Tu número de WhatsApp'), findsOneWidget);
+      await tester.tap(find.text('Ver capturas de la vinculación'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Image), findsNWidgets(2));
+      for (final asset in ['link-by-phone.png', 'enter-link-code.jpeg']) {
+        expect(
+          (await rootBundle.load('assets/whatsapp/$asset')).lengthInBytes,
+          greaterThan(0),
+        );
+      }
+    },
+  );
+
   testWidgets('ofrece consumidor final sin un catálogo de clientes', (
     tester,
   ) async {
@@ -192,6 +256,53 @@ void main() {
       await tester.tap(find.text('Guardar versión elegida'));
       await tester.pumpAndSettle();
       expect(result?.row, row);
+    },
+  );
+
+  testWidgets(
+    'shows WhatsApp invoice selection only when a sender is available',
+    (tester) async {
+      final invoice = IssuedInvoice(
+        id: const FiscalRequestId(
+          issuer: '20100000017',
+          pointOfSale: 6,
+          documentType: 11,
+          number: 1,
+        ),
+        cae: '12345678901234',
+        customer: 'Cliente',
+        total: Money.tryParse('12')!,
+        issuedAt: DateTime(2026, 11, 29),
+      );
+      final index = Future<InvoiceIndex>.value(DemoInvoiceIndex([invoice]));
+      List<IssuedInvoice>? selected;
+      Widget app({required bool configured}) => MaterialApp(
+        home: Scaffold(
+          body: InvoiceSearch(
+            invoices: index,
+            onRefresh: null,
+            onWhatsApp: configured
+                ? (invoices) async {
+                    selected = invoices;
+                  }
+                : null,
+          ),
+        ),
+      );
+      await tester.pumpWidget(app(configured: false));
+      await tester.pumpAndSettle();
+      final send = find.widgetWithIcon(IconButton, Icons.chat_outlined);
+      expect(send, findsNothing);
+      await tester.pumpWidget(app(configured: true));
+      await tester.pumpAndSettle();
+      expect(send, findsOneWidget);
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(Checkbox).first);
+      await tester.pumpAndSettle();
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      expect(selected, [invoice]);
     },
   );
 
@@ -1356,7 +1467,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(workspace.sentEmails, isEmpty);
     expect(workspace.lastIssueDetails!.saleTerms, 'Cuenta Corriente');
-    expect(workspace.lastIssueDetails!.receiverAddress, 'Avenida de Prueba 456');
+    expect(
+      workspace.lastIssueDetails!.receiverAddress,
+      'Avenida de Prueba 456',
+    );
     expect(workspace.lastIssueDetails!.concept, 2);
     expect(workspace.lastIssueDetails!.period, isNotNull);
     expect(await workspace.list(), isEmpty);
@@ -2283,4 +2397,24 @@ final class _TestProfileWorkspace extends _TestWorkspace
   @override
   Future<WorkspaceConnection> createProfile(String cuit, String password) =>
       throw UnimplementedError();
+}
+
+final class _PairingWorkspace extends _TestWorkspace
+    implements WhatsAppPairingWorkspace {
+  _PairingWorkspace() : super(initialStatus: ConnectionStatus.linked);
+  String? address;
+
+  @override
+  Future<String?> pairedWhatsAppAddress() async => address;
+
+  @override
+  Future<void> saveWhatsAppPairing(String address, String credentials) async {}
+
+  @override
+  Future<void> unlinkWhatsApp() async {
+    throw const WorkspaceFailure('WhatsApp no confirmó la desvinculación.');
+  }
+
+  @override
+  Future<void> clearLocalWhatsAppPairing() async => address = null;
 }

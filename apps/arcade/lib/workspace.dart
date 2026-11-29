@@ -79,6 +79,36 @@ abstract interface class GmailWorkspace {
   });
 }
 
+abstract interface class WhatsAppPairingWorkspace {
+  Future<String?> pairedWhatsAppAddress();
+  Future<void> saveWhatsAppPairing(String address, String credentials);
+  Future<void> unlinkWhatsApp();
+  Future<void> clearLocalWhatsAppPairing();
+}
+
+abstract interface class InvoiceContactWorkspace {
+  Future<Client?> invoiceContact(IssuedInvoice invoice);
+}
+
+String? normalizeWhatsAppPhone(String? input) {
+  final phone = input?.trim().replaceAll(RegExp(r'[\s()-]'), '') ?? '';
+  final international = phone.startsWith('00')
+      ? '+${phone.substring(2)}'
+      : phone;
+  return RegExp(r'^\+[1-9][0-9]{7,14}$').hasMatch(international)
+      ? international
+      : null;
+}
+
+abstract interface class WhatsAppWorkspace implements InvoiceContactWorkspace {
+  bool get whatsappConfigured;
+  Future<void> sendInvoiceWhatsApp(
+    IssuedInvoice invoice, {
+    required String phone,
+    required String markdown,
+  });
+}
+
 abstract interface class WorkspaceModeTransition {
   Future<void> finishBackgroundWork();
 }

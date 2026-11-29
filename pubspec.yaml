@@ -6,3 +6,4 @@ workspace:
   - apps/arcade
   - packages/billing_domain
   - packages/arca_client
+  - packages/whatsapp_client

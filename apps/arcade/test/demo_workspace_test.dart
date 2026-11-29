@@ -140,10 +140,24 @@ void main() {
         (await app.creditBalances()).totals.values,
         contains(invoice.total.cents),
       );
+      const updatedEmail = 'updated@example.invalid';
+      const updatedMobile = '+5491112345678';
+      expect((await app.invoiceContact(invoice))?.mobile, isNull);
+      await app.updateClient(Client(
+        id: client.id,
+        taxId: client.taxId,
+        name: client.name,
+        address: client.address,
+        email: updatedEmail,
+        mobile: updatedMobile,
+      ));
+      final currentContact = await app.invoiceContact(invoice);
+      expect(currentContact?.email, updatedEmail);
+      expect(currentContact?.mobile, updatedMobile);
       await app.configureGmail('sender@example.invalid');
       await app.sendInvoiceEmail(
         invoice,
-        address: client.email!,
+        address: updatedEmail,
         subject: 'Demo',
         body: 'Demo',
       );

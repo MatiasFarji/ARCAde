@@ -14,6 +14,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
+import 'package:whatsapp_client/whatsapp_client.dart';
 
 import '../arca/certificate_setup.dart';
 import '../arca/certificate_crypto.dart';
@@ -60,6 +61,8 @@ final class GoogleWorkspace
         BillingStatisticsWorkspace,
         DriveDiagnosticsWorkspace,
         GmailWorkspace,
+        WhatsAppPairingWorkspace,
+        WhatsAppWorkspace,
         GoogleBrowserAuthorization,
         TemplateWorkspace {
   GoogleWorkspace(
@@ -619,6 +622,7 @@ final class GoogleWorkspace
     _reopeningProfile = false;
     _local = null;
     _localScope = null;
+    _whatsappAddress = null;
     _exportRecords = null;
     _certificateAccess = null;
     _billing = null;
@@ -854,6 +858,7 @@ final class GoogleWorkspace
           _active = profile;
           _local = cached.local;
           _localScope = cached.scope;
+          await _restoreWhatsAppAddress();
           _attachDrive(drive, profile.folder);
           _reopeningProfile = true;
           trace?.call('ARCAde: perfil reabierto desde este dispositivo.');
@@ -955,6 +960,7 @@ final class GoogleWorkspace
         _localScope =
             '${p.basename((await _accountRoot(session.ownerId)).path)}.$cuit';
         _active = profile;
+        await _restoreWhatsAppAddress();
         _openedProfiles[profile] = (local: local, scope: _localScope!);
         _emptyProfilePasswords[profile] = Future.value(password.isEmpty);
         _profiles = available;
@@ -1141,24 +1147,180 @@ final class GoogleWorkspace
     );
   }
 
+  String? get _whatsappStorageKey {
+    final scope = _localScope;
+    return scope == null ? null : 'arcade.whatsapp.$scope';
+  }
+
+  String? _whatsappAddress;
+
   @override
-  Future<Client?> invoiceEmailClient(IssuedInvoice invoice) async {
+  bool get whatsappConfigured => !_demo && _whatsappAddress != null;
+
+  Future<({String address, String credentials})?> _readWhatsAppPairing(
+    String key,
+  ) async {
+    final raw = await _secure.read(key: key);
+    if (raw == null) return null;
+    if (jsonDecode(raw)
+        case {
+          'version': 1,
+          'address': final String address,
+          'credentials': final String credentials,
+        }
+        when address.isNotEmpty && credentials.isNotEmpty) {
+      return (address: address, credentials: credentials);
+    }
+    throw const WorkspaceFailure(
+      'La vinculación guardada de WhatsApp no es válida.',
+    );
+  }
+
+  Future<void> _restoreWhatsAppAddress() async {
+    try {
+      await pairedWhatsAppAddress();
+    } on Object catch (error) {
+      trace?.call(
+        'WhatsApp: no se pudo leer la autorización (${error.runtimeType}).',
+      );
+    }
+  }
+
+  @override
+  Future<String?> pairedWhatsAppAddress() async {
+    final key = _whatsappStorageKey;
+    if (key == null) return null;
+    final record = await _readWhatsAppPairing(key);
+    if (_whatsappStorageKey != key) return null;
+    return _whatsappAddress = record?.address;
+  }
+
+  @override
+  Future<void> saveWhatsAppPairing(String address, String credentials) async {
+    final key = _whatsappStorageKey;
+    if (key == null || _connection.status != ConnectionStatus.linked) {
+      throw const WorkspaceFailure('Abrí el perfil antes de guardar WhatsApp.');
+    }
+    if (await _secure.read(key: key) != null) {
+      throw const WorkspaceFailure(
+        'Desvinculá el dispositivo anterior antes de volver a vincular.',
+      );
+    }
+    await _secure.write(
+      key: key,
+      value: jsonEncode({
+        'version': 1,
+        'address': address,
+        'credentials': credentials,
+      }),
+    );
+    if (_whatsappStorageKey == key) _whatsappAddress = address;
+  }
+
+  @override
+  Future<void> unlinkWhatsApp() async {
+    final key = _whatsappStorageKey;
+    if (key == null || _connection.status != ConnectionStatus.linked) {
+      throw const WorkspaceFailure(
+        'Abrí el perfil antes de desvincular WhatsApp.',
+      );
+    }
+    final raw = await _secure.read(key: key);
+    if (raw == null) return;
+    final record = jsonDecode(raw);
+    if (record is! Map<String, dynamic> || record['credentials'] is! String) {
+      throw const WorkspaceFailure(
+        'La vinculación guardada de WhatsApp no es válida.',
+      );
+    }
+    await unlinkWhatsAppDevice(
+      record['credentials'] as String,
+      trace: (message) => trace?.call('WhatsApp: $message'),
+    );
+    if (await _secure.read(key: key) == raw) {
+      await _secure.delete(key: key);
+      if (_whatsappStorageKey == key) _whatsappAddress = null;
+      trace?.call('WhatsApp: autorización local eliminada.');
+    }
+  }
+
+  @override
+  Future<void> clearLocalWhatsAppPairing() async {
+    final key = _whatsappStorageKey;
+    if (key == null) {
+      throw const WorkspaceFailure('Abrí el perfil antes de limpiar WhatsApp.');
+    }
+    await _secure.delete(key: key);
+    if (await _secure.read(key: key) != null) {
+      throw const WorkspaceFailure('No se pudo borrar la vinculación local.');
+    }
+    if (_whatsappStorageKey == key) _whatsappAddress = null;
+    trace?.call('WhatsApp: autorización local eliminada por diagnóstico.');
+  }
+
+  @override
+  Future<Client?> invoiceEmailClient(IssuedInvoice invoice) =>
+      invoiceContact(invoice);
+
+  @override
+  Future<Client?> invoiceContact(IssuedInvoice invoice) async {
     final local = _local;
     if (local == null || invoice.id.issuer != activeProfile) return null;
-    final details = await _invoiceDetails(invoice);
     final clients = await local.clients();
+    if (!identical(local, _local)) return null;
+    final taxId = invoice.receiverTaxId?.trim();
+    if (taxId != null && taxId.isNotEmpty) {
+      return clients.where((client) => client.taxId == taxId).singleOrNull;
+    }
+    final details = await _invoiceDetails(invoice);
+    if (!identical(local, _local)) return null;
     final id = details.invoice[1];
-    final taxId = invoice.receiverTaxId;
-    final hasTaxId = taxId?.isNotEmpty == true;
-    return clients
-            .where(
-              (client) =>
-                  client.id == id && (!hasTaxId || client.taxId == taxId),
-            )
-            .singleOrNull ??
-        (hasTaxId
-            ? clients.where((client) => client.taxId == taxId).singleOrNull
-            : null);
+    return clients.where((client) => client.id == id).singleOrNull;
+  }
+
+  @override
+  Future<void> sendInvoiceWhatsApp(
+    IssuedInvoice invoice, {
+    required String phone,
+    required String markdown,
+  }) async {
+    final key = _whatsappStorageKey;
+    final pairing = key == null ? null : await _readWhatsAppPairing(key);
+    if (key == null ||
+        pairing == null ||
+        !whatsappConfigured ||
+        _connection.status != ConnectionStatus.linked) {
+      throw const WorkspaceFailure(
+        'Configurá WhatsApp para enviar comprobantes.',
+      );
+    }
+    final pdf = await invoicePdf(invoice);
+    final current = await invoiceContact(invoice);
+    if (normalizeWhatsAppPhone(current?.mobile) != phone) {
+      throw const WorkspaceFailure(
+        'Cambió el número del cliente. Volvé a revisar el envío.',
+      );
+    }
+    if (await _readWhatsAppPairing(key) != pairing ||
+        key != _whatsappStorageKey ||
+        _connection.status != ConnectionStatus.linked) {
+      throw const WorkspaceFailure(
+        'Cambió la vinculación de WhatsApp. Volvé a revisar el envío.',
+      );
+    }
+    await sendWhatsAppPdf(
+      pairing.credentials,
+      phone: phone,
+      filename: invoicePdfFilename(
+        issuer: invoice.id.issuer,
+        documentType: invoice.id.documentType,
+        pointOfSale: invoice.id.pointOfSale,
+        number: invoice.id.number,
+      ),
+      caption: markdown,
+      bytes: pdf,
+      trace: (message) => trace?.call('WhatsApp: $message'),
+    );
   }
 
   @override
@@ -3221,7 +3383,8 @@ final class GoogleWorkspace
       );
     }
     final vat = int.tryParse(
-      original.fieldText('CondicionIVAReceptorId') ?? (anonymous && associated.documentType == 11 ? '5' : ''),
+      original.fieldText('CondicionIVAReceptorId') ??
+          (anonymous && associated.documentType == 11 ? '5' : ''),
     );
     InvoiceVatRate? rate;
     if (associated.documentType != 11) {

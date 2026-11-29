@@ -4,6 +4,17 @@ enum TemplateKind { invoice, email, whatsapp }
 
 const defaultEmailTemplateId = '00000000-0000-7000-8000-000000000001';
 
+const defaultWhatsAppTemplateId = '00000000-0000-7000-8000-000000000002';
+
+String? defaultTemplateId(TemplateKind kind) => switch (kind) {
+  TemplateKind.email => defaultEmailTemplateId,
+  TemplateKind.whatsapp => defaultWhatsAppTemplateId,
+  TemplateKind.invoice => null,
+};
+
+bool isDefaultTemplate(String id) =>
+    id == defaultEmailTemplateId || id == defaultWhatsAppTemplateId;
+
 typedef DocumentTemplate = ({
   String id,
   TemplateKind kind,
@@ -22,6 +33,16 @@ DocumentTemplate defaultEmailTemplate(String language) => (
       : 'Hola {{nombre}} {{apellido}},\n\nTe enviamos el comprobante adjunto.\n\nGracias.',
 );
 
+DocumentTemplate defaultWhatsAppTemplate(String language) => (
+  id: defaultWhatsAppTemplateId,
+  kind: TemplateKind.whatsapp,
+  label: 'Default',
+  subject: '',
+  body: language == 'en'
+      ? 'Hello {{first_name}} {{last_name}},\n\nYour invoice is attached.\n\nThank you!'
+      : 'Hola {{nombre}} {{apellido}},\n\nTe enviamos el comprobante adjunto.\n\n¡Gracias!',
+);
+
 List<DocumentTemplate> templatesForKind(
   TemplateKind kind,
   String language,
@@ -29,13 +50,14 @@ List<DocumentTemplate> templatesForKind(
 ) {
   final templates = saved.where((template) => template.kind == kind).toList()
     ..sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
-  if (kind != TemplateKind.email) return templates;
-  final preferred = templates.indexWhere(
-    (template) => template.id == defaultEmailTemplateId,
-  );
+  final id = defaultTemplateId(kind);
+  if (id == null) return templates;
+  final preferred = templates.indexWhere((template) => template.id == id);
   return [
     preferred < 0
-        ? defaultEmailTemplate(language)
+        ? (kind == TemplateKind.whatsapp
+              ? defaultWhatsAppTemplate(language)
+              : defaultEmailTemplate(language))
         : templates.removeAt(preferred),
     ...templates,
   ];

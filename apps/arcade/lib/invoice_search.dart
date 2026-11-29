@@ -16,6 +16,7 @@ class InvoiceSearch extends StatelessWidget {
     required this.onRefresh,
     this.onPdf,
     this.onEmail,
+    this.onWhatsApp,
     this.onCreditNote,
     this.credits,
   });
@@ -24,6 +25,7 @@ class InvoiceSearch extends StatelessWidget {
   final VoidCallback? onRefresh;
   final ValueChanged<IssuedInvoice>? onPdf;
   final Future<void> Function(List<IssuedInvoice>)? onEmail;
+  final Future<void> Function(List<IssuedInvoice>)? onWhatsApp;
   final ValueChanged<IssuedInvoice>? onCreditNote;
   final Future<CreditBalanceSnapshot>? credits;
 
@@ -62,6 +64,7 @@ class InvoiceSearch extends StatelessWidget {
               refreshButton: _refreshButton(),
               onPdf: onPdf,
               onEmail: onEmail,
+              onWhatsApp: onWhatsApp,
               onCreditNote: onCreditNote,
               credits: credits,
             );
@@ -84,6 +87,7 @@ class _InvoicePages extends StatefulWidget {
     required this.refreshButton,
     this.onPdf,
     this.onEmail,
+    this.onWhatsApp,
     this.onCreditNote,
     this.credits,
   });
@@ -93,6 +97,7 @@ class _InvoicePages extends StatefulWidget {
   final Widget refreshButton;
   final ValueChanged<IssuedInvoice>? onPdf;
   final Future<void> Function(List<IssuedInvoice>)? onEmail;
+  final Future<void> Function(List<IssuedInvoice>)? onWhatsApp;
   final ValueChanged<IssuedInvoice>? onCreditNote;
   final Future<CreditBalanceSnapshot>? credits;
 
@@ -100,32 +105,39 @@ class _InvoicePages extends StatefulWidget {
   State<_InvoicePages> createState() => _InvoicePagesState();
 }
 
+enum _SendVia { email, whatsapp }
+
 class _InvoicePagesState extends State<_InvoicePages> {
   final _cursors = [0];
   final _query = TextEditingController();
   var _sort = InvoiceSort.number;
   bool _ascending = false;
   var _filter = InvoiceFilter();
-  bool _selectingEmail = false;
-  final _emailSelection = <String, IssuedInvoice>{};
+  _SendVia? _sendVia;
+  final _sendSelection = <String, IssuedInvoice>{};
 
   bool _hasFiscalPdf(IssuedInvoice invoice) =>
       !invoice.simulated &&
       const {1, 3, 6, 8, 11, 13}.contains(invoice.id.documentType);
 
-  Future<void> _selectEmail() async {
-    final send = widget.onEmail;
+  Future<void> Function(List<IssuedInvoice>)? _sender(_SendVia via) =>
+      via == _SendVia.email ? widget.onEmail : widget.onWhatsApp;
+
+  Future<void> _selectSend(_SendVia via) async {
+    final send = _sender(via);
     if (send == null) return;
-    if (!_selectingEmail) {
-      setState(() => _selectingEmail = true);
-    } else if (_emailSelection.isNotEmpty) {
-      final selected = _emailSelection.values.toList();
-      setState(() {
-        _selectingEmail = false;
-        _emailSelection.clear();
-      });
+    if (_sendVia != via) {
+      setState(() => _sendVia = via);
+    } else if (_sendSelection.isNotEmpty) {
+      final selected = _sendSelection.values.toList();
+      setState(_clearSendSelection);
       await send(selected);
     }
+  }
+
+  void _clearSendSelection() {
+    _sendVia = null;
+    _sendSelection.clear();
   }
 
   Timer? _debounce;
@@ -134,9 +146,8 @@ class _InvoicePagesState extends State<_InvoicePages> {
   @override
   void didUpdateWidget(covariant _InvoicePages oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.onEmail == null) {
-      _selectingEmail = false;
-      _emailSelection.clear();
+    if (_sendVia case final via? when _sender(via) == null) {
+      _clearSendSelection();
     }
     if (identical(oldWidget.index, widget.index)) return;
     _cursors
@@ -177,6 +188,14 @@ class _InvoicePagesState extends State<_InvoicePages> {
     });
   }
 
+  Widget _sendButton(_SendVia via, String label, IconData icon) => IconButton(
+    tooltip: uiWords(context, label),
+    icon: Icon(icon),
+    onPressed: _sendVia == via && _sendSelection.isEmpty
+        ? null
+        : () => _selectSend(via),
+  );
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -202,31 +221,23 @@ class _InvoicePagesState extends State<_InvoicePages> {
               onChanged: _filterChanged,
             ),
           ),
-          if (widget.onEmail != null) ...[
+          if (widget.onEmail != null)
+            _sendButton(_SendVia.email, 'Enviar comprobantes por email', Icons.email_outlined),
+          if (widget.onWhatsApp != null)
+            _sendButton(_SendVia.whatsapp, 'Enviar comprobantes por WhatsApp', Icons.chat_outlined),
+          if (_sendVia != null)
             IconButton(
-              tooltip: uiWords(context, 'Enviar comprobantes por email'),
-              icon: const Icon(Icons.email_outlined),
-              onPressed: _selectingEmail && _emailSelection.isEmpty
-                  ? null
-                  : _selectEmail,
+              tooltip: uiWords(context, 'Cancelar selección'),
+              icon: const Icon(Icons.close),
+              onPressed: () => setState(_clearSendSelection),
             ),
-            if (_selectingEmail)
-              IconButton(
-                tooltip: uiWords(context, 'Cancelar selección'),
-                icon: const Icon(Icons.close),
-                onPressed: () => setState(() {
-                  _selectingEmail = false;
-                  _emailSelection.clear();
-                }),
-              ),
-          ],
         ],
       ),
-      if (_selectingEmail)
+      if (_sendVia != null)
         Text(
-          _emailSelection.isEmpty
+          _sendSelection.isEmpty
               ? uiWords(context, 'Seleccioná los comprobantes para enviar.')
-              : '${uiWords(context, 'Comprobantes seleccionados')}: ${_emailSelection.length}',
+              : '${uiWords(context, 'Comprobantes seleccionados')}: ${_sendSelection.length}',
         ),
       const SizedBox(height: 12),
       Row(
@@ -318,14 +329,14 @@ class _InvoicePagesState extends State<_InvoicePages> {
                   RecordCard(
                     key: ValueKey(invoice.key),
                     child: ListTile(
-                      leading: _selectingEmail && _hasFiscalPdf(invoice)
+                      leading: _sendVia != null && _hasFiscalPdf(invoice)
                           ? Checkbox(
-                              value: _emailSelection.containsKey(invoice.key),
+                              value: _sendSelection.containsKey(invoice.key),
                               onChanged: (selected) => setState(() {
                                 if (selected == true) {
-                                  _emailSelection[invoice.key] = invoice;
+                                  _sendSelection[invoice.key] = invoice;
                                 } else {
-                                  _emailSelection.remove(invoice.key);
+                                  _sendSelection.remove(invoice.key);
                                 }
                               }),
                             )

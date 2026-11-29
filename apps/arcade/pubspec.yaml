@@ -28,6 +28,9 @@ dependencies:
     path: ../../packages/billing_domain
   arca_client:
     path: ../../packages/arca_client
+  qr: ^3.0.3
+  whatsapp_client:
+    path: ../../packages/whatsapp_client
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -37,3 +40,4 @@ flutter:
   assets:
     - config/
     - config/pdf/
+    - assets/whatsapp/

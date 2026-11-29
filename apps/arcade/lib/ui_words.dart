@@ -8,9 +8,11 @@ const _translations = <String, Map<String, String>>{
     'Actualización obligatoria': 'Required update',
     'Actualización disponible': 'Update available',
     'Versión instalada': 'Installed version',
-    'Instalá esta versión o una posterior para volver a usar ARCAde.': 'Install this version or later to use ARCAde again.',
+    'Instalá esta versión o una posterior para volver a usar ARCAde.':
+        'Install this version or later to use ARCAde again.',
     'Buscando actualizaciones…': 'Checking for updates…',
-    'No se pudieron consultar las actualizaciones.': 'Could not check for updates.',
+    'No se pudieron consultar las actualizaciones.':
+        'Could not check for updates.',
     'Tenés la última versión.': 'You have the latest version.',
     'Descargar desde GitHub': 'Download from GitHub',
     'Buscar actualizaciones': 'Check for updates',
@@ -87,6 +89,26 @@ const _translations = <String, Map<String, String>>{
     'No se pudo preparar el envío por Gmail.':
         'Could not prepare the Gmail message.',
 
+    'Enviar comprobantes': 'Send invoices',
+    'Enviar comprobantes por WhatsApp': 'Send invoices via WhatsApp',
+    'Enviar por WhatsApp': 'Send via WhatsApp',
+    'Plantilla de WhatsApp': 'WhatsApp template',
+    'Cliente sin número internacional válido':
+        'Customer has no valid international number',
+    'Mensajes enviados por WhatsApp': 'WhatsApp messages sent',
+    'Envíos sin confirmar': 'Unconfirmed sends',
+    'No se pudo preparar el envío por WhatsApp.':
+        'Could not prepare WhatsApp delivery.',
+    'Configurar WhatsApp': 'Set up WhatsApp',
+    'Desvincular WhatsApp': 'Unlink WhatsApp',
+    'WhatsApp vinculado': 'WhatsApp linked',
+    'WhatsApp desvinculado.': 'WhatsApp unlinked.',
+    'No se pudo desvincular WhatsApp.': 'Could not unlink WhatsApp.',
+    'No se pudo leer la vinculación guardada de WhatsApp.':
+        'Could not read the saved WhatsApp authorization.',
+    'Forzar desvinculación local': 'Force local unlink',
+    'Borrar autorización local': 'Clear local authorization',
+    'Se borrará la autorización guardada en ARCAde. Si el dispositivo sigue apareciendo en WhatsApp, quitalo desde Dispositivos vinculados.': 'The authorization saved in ARCAde will be cleared. If the device still appears in WhatsApp, remove it from Linked devices.',
     'Configurar Gmail': 'Set up Gmail',
     'Correo Gmail remitente': 'Gmail sender address',
     'Ingresá un correo Gmail válido.': 'Enter a valid Gmail address.',

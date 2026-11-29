@@ -97,6 +97,54 @@ void main() {
   );
 
   test(
+    'keeps WhatsApp Default separate and preserves template markdown',
+    () async {
+      final root = await Directory.systemTemp.createTemp('arcade-wa-template-');
+      addTearDown(() => root.delete(recursive: true));
+      final workspace = CsvWorkspace(root);
+      await workspace.initialize();
+      final initial = templatesForKind(
+        TemplateKind.whatsapp,
+        'es',
+        const [],
+      ).single;
+      expect(initial.id, defaultWhatsAppTemplateId);
+      expect(initial.subject, isEmpty);
+      expect(initial.body, contains('{{nombre}}'));
+      final edited = (
+        id: initial.id,
+        kind: initial.kind,
+        label: initial.label,
+        subject: initial.subject,
+        body: '**Hola {{nombre}}**',
+      );
+      await workspace.saveTemplate(edited);
+      expect(
+        templatesForKind(
+          TemplateKind.email,
+          'es',
+          await workspace.templates(),
+        ).single.id,
+        defaultEmailTemplateId,
+      );
+      expect(
+        templatesForKind(
+          TemplateKind.whatsapp,
+          'es',
+          await workspace.templates(),
+        ).single,
+        edited,
+      );
+      await expectLater(
+        workspace.deleteTemplate(initial.id),
+        throwsA(isA<WorkspaceFailure>()),
+      );
+      final sync = await workspace.catalogSyncSnapshot('templates');
+      expect(sync.mutations[initial.id]?.insert, isFalse);
+    },
+  );
+
+  test(
     'uses the captured SKU or the linked catalog SKU for the PDF code',
     () async {
       final root = await Directory.systemTemp.createTemp('arcade-line-code-');

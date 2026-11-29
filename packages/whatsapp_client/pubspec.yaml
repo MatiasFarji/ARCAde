@@ -1,0 +1,15 @@
+name: whatsapp_client
+description: Dart protocol components for ARCAde's WhatsApp invoice delivery.
+publish_to: none
+version: 0.1.0
+environment:
+  sdk: ^3.14.0
+resolution: workspace
+dependencies:
+  crypto: ^3.0.6
+  cryptography: ^2.9.0
+  fixnum: ^1.1.1
+  libsignal_protocol_dart: ^0.8.2
+  protobuf: ^6.0.0
+dev_dependencies:
+  test: ^1.31.0

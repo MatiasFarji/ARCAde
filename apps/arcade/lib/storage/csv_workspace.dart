@@ -264,18 +264,18 @@ final class CsvWorkspace implements DraftRepository {
     })) {
       throw const WorkspaceFailure('Ya existe una plantilla con ese alias.');
     }
-    if (template.kind == TemplateKind.email &&
-        template.id != defaultEmailTemplateId &&
+    final defaultId = defaultTemplateId(template.kind);
+    if (defaultId != null &&
+        template.id != defaultId &&
         alias.toLowerCase() == 'default' &&
-        !rows.any((row) => row.first == defaultEmailTemplateId)) {
+        !rows.any((row) => row.first == defaultId)) {
       throw const WorkspaceFailure('Ya existe una plantilla con ese alias.');
     }
     final index = rows.indexWhere((row) => row.first == template.id);
     final existing = index < 0 ? null : _parseTemplate(rows[index]);
-    if (template.id == defaultEmailTemplateId &&
-            template.kind != TemplateKind.email ||
+    if (isDefaultTemplate(template.id) && template.id != defaultId ||
         template.id.isNotEmpty &&
-            template.id != defaultEmailTemplateId &&
+            !isDefaultTemplate(template.id) &&
             (existing == null || existing.kind != template.kind)) {
       throw const WorkspaceFailure('La plantilla ya no está disponible.');
     }
@@ -308,7 +308,7 @@ final class CsvWorkspace implements DraftRepository {
   });
 
   Future<void> deleteTemplate(String id) => _update((snapshot, time) {
-    if (id == defaultEmailTemplateId) {
+    if (isDefaultTemplate(id)) {
       throw const WorkspaceFailure('La plantilla Default se puede editar.');
     }
     final rows = snapshot.rows['templates']!;
@@ -472,7 +472,7 @@ final class CsvWorkspace implements DraftRepository {
             '' when operation[4] != 'alta' => null,
             final String baseline => baseline,
           },
-          insert: operation[4] == 'alta' && id != defaultEmailTemplateId,
+          insert: operation[4] == 'alta' && !isDefaultTemplate(id),
         ),
       );
     }

@@ -35,6 +35,7 @@ import 'invoice_pdf_preview.dart';
 import 'invoice_search.dart';
 import 'storage/json_backup.dart';
 import 'workspace.dart';
+import 'whatsapp_pairing_dialog.dart';
 import 'workspace_profiles.dart';
 import 'profile_dialog.dart';
 import 'record_card.dart';
@@ -2159,6 +2160,332 @@ class _WorkspaceState extends State<_Workspace> {
     }
   }
 
+  WhatsAppPairingWorkspace? get _whatsappPairingWorkspace =>
+      switch (widget.workspace) {
+        WhatsAppPairingWorkspace pairing
+            when !kIsWeb &&
+                !_demo &&
+                !_profileRequired &&
+                _connection.status == ConnectionStatus.linked =>
+          pairing,
+        _ => null,
+      };
+
+  Object? _whatsappSettingsScope;
+  Future<String?>? _whatsappAddress;
+  bool _changingWhatsApp = false;
+
+  Widget _whatsAppSettings(WhatsAppPairingWorkspace pairing) {
+    final scope = (pairing, _profiles?.activeProfile, _connection.account);
+    if (_whatsappSettingsScope != scope || _whatsappAddress == null) {
+      _whatsappSettingsScope = scope;
+      _whatsappAddress = Future.sync(pairing.pairedWhatsAppAddress);
+    }
+    return FutureBuilder<String?>(
+      key: ValueKey(scope),
+      future: _whatsappAddress,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done ||
+            _changingWhatsApp) {
+          return const LinearProgressIndicator();
+        }
+        if (snapshot.hasError) {
+          return const UiText(
+            'No se pudo leer la vinculación guardada de WhatsApp.',
+          );
+        }
+        final address = snapshot.data;
+        return ListTile(
+          title: UiText(address == null ? 'WhatsApp' : 'WhatsApp vinculado'),
+          trailing: TextButton(
+            onPressed: _checking || _whatsappBusy
+                ? null
+                : address == null
+                ? () => _configureWhatsApp(pairing)
+                : () => _unlinkWhatsApp(pairing),
+            child: UiText(
+              address == null ? 'Configurar WhatsApp' : 'Desvincular WhatsApp',
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _configureWhatsApp(WhatsAppPairingWorkspace pairing) async {
+    final linked = await showDialog<bool>(
+      context: context,
+      builder: (_) => WhatsAppPairingDialog(
+        workspace: pairing,
+        trace: (message) => _diagnostics.record('WhatsApp: $message'),
+      ),
+    );
+    if (mounted && linked == true) {
+      setState(() => _whatsappAddress = null);
+      _notice('Se guardó la vinculación de WhatsApp en este dispositivo.');
+    }
+  }
+
+  Future<void> _unlinkWhatsApp(
+    WhatsAppPairingWorkspace pairing, {
+    bool force = false,
+  }) async {
+    if (_changingWhatsApp || _whatsappBusy) return;
+    final scope = (_profiles?.activeProfile, _connection.account);
+    if (force) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const UiText('Forzar desvinculación local'),
+          content: const UiText(
+            'Se borrará la autorización guardada en ARCAde. Si el dispositivo sigue apareciendo en WhatsApp, quitalo desde Dispositivos vinculados.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const UiText('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const UiText('Borrar autorización local'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true || !_diagnostics.enabled) return;
+    }
+    if (!identical(_whatsappPairingWorkspace, pairing) ||
+        scope != (_profiles?.activeProfile, _connection.account) ||
+        _changingWhatsApp ||
+        _whatsappBusy) {
+      return;
+    }
+    setState(() => _changingWhatsApp = true);
+    try {
+      if (force) {
+        await pairing.clearLocalWhatsAppPairing();
+      } else {
+        await pairing.unlinkWhatsApp();
+      }
+      if (mounted) _notice('WhatsApp desvinculado.');
+    } on WorkspaceFailure catch (error) {
+      if (mounted) _notice(error.message);
+    } on FormatException catch (error) {
+      if (mounted) _notice(error.message);
+    } on Exception catch (error) {
+      _diagnostics.record(
+        'WhatsApp: falló la desvinculación (${error.runtimeType}).',
+      );
+      if (mounted) _notice('No se pudo desvincular WhatsApp.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _changingWhatsApp = false;
+          _whatsappAddress = null;
+        });
+      }
+    }
+  }
+
+  bool _whatsappBusy = false;
+
+  WhatsAppWorkspace? get _configuredWhatsApp {
+    final workspace = widget.workspace;
+    if (workspace is! WhatsAppWorkspace ||
+        _demo ||
+        _profileRequired ||
+        _connection.status != ConnectionStatus.linked) {
+      return null;
+    }
+    final whatsapp = workspace as WhatsAppWorkspace;
+    return whatsapp.whatsappConfigured ? whatsapp : null;
+  }
+
+  Future<void> _offerInvoiceDelivery(List<IssuedInvoice> invoices) async {
+    if (invoices.isEmpty) return;
+    if (_configuredWhatsApp == null) {
+      await _offerInvoiceEmail(invoices);
+      return;
+    }
+    if (!_gmailLinked) {
+      await _offerInvoiceWhatsApp(invoices);
+      return;
+    }
+    final useWhatsApp = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const UiText('Enviar comprobantes'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const UiText('Omitir'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const UiText('Enviar por Gmail'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const UiText('Enviar por WhatsApp'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || useWhatsApp == null) return;
+    if (useWhatsApp) {
+      await _offerInvoiceWhatsApp(invoices);
+    } else {
+      await _offerInvoiceEmail(invoices);
+    }
+  }
+
+  Future<void> _offerInvoiceWhatsApp(List<IssuedInvoice> invoices) async {
+    final whatsapp = _configuredWhatsApp;
+    if (whatsapp == null || _whatsappBusy || invoices.isEmpty) return;
+    final profile = _profiles?.activeProfile;
+    final account = _connection.account;
+    bool canContinue() =>
+        mounted &&
+        identical(_configuredWhatsApp, whatsapp) &&
+        _profiles?.activeProfile == profile &&
+        _connection.account == account;
+    setState(() => _whatsappBusy = true);
+    try {
+      await _syncJob;
+      if (!canContinue()) return;
+      final templates = templatesForKind(
+        TemplateKind.whatsapp,
+        widget.language,
+        await _templateWorkspace?.templates() ?? const [],
+      );
+      final recipients =
+          <({IssuedInvoice invoice, Client? client, String? phone})>[];
+      for (final invoice in invoices) {
+        Client? client;
+        try {
+          client = await whatsapp.invoiceContact(invoice);
+        } on Exception {
+          // One missing recipient should not prevent reviewing the batch.
+        }
+        if (!canContinue()) return;
+        recipients.add((
+          invoice: invoice,
+          client: client,
+          phone: normalizeWhatsAppPhone(client?.mobile),
+        ));
+      }
+      final available = recipients.where((row) => row.phone != null).toList();
+      var template = templates.first;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, update) => AlertDialog(
+            title: const UiText('Enviar comprobantes por WhatsApp'),
+            scrollable: true,
+            content: SizedBox(
+              width: 480,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DropdownButtonFormField<String>(
+                    initialValue: template.id,
+                    decoration: const InputDecoration(
+                      label: UiText('Plantilla de WhatsApp'),
+                    ),
+                    items: [
+                      for (final option in templates)
+                        DropdownMenuItem(
+                          value: option.id,
+                          child: Text(option.label),
+                        ),
+                    ],
+                    onChanged: (id) => update(
+                      () => template = templates.firstWhere(
+                        (option) => option.id == id,
+                      ),
+                    ),
+                  ),
+                  for (final row in recipients)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        '${row.invoice.formattedNumber} · ${row.invoice.customer}',
+                      ),
+                      subtitle: row.phone == null
+                          ? const UiText(
+                              'Cliente sin número internacional válido',
+                            )
+                          : Text(row.phone!),
+                    ),
+                  if (available.isNotEmpty) ...[
+                    const Divider(),
+                    Text(
+                      renderInvoiceEmail(
+                        template.body,
+                        available.first.client!,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const UiText('Omitir'),
+              ),
+              FilledButton(
+                onPressed: available.isEmpty
+                    ? null
+                    : () => Navigator.pop(context, true),
+                child: const UiText('Enviar por WhatsApp'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+      var sent = 0;
+      final failed = <String>[];
+      for (final row in available) {
+        if (!mounted) break;
+        if (!canContinue()) {
+          failed.add(row.invoice.formattedNumber);
+          continue;
+        }
+        try {
+          final current = await whatsapp.invoiceContact(row.invoice);
+          if (!canContinue() ||
+              current == null ||
+              normalizeWhatsAppPhone(current.mobile) != row.phone) {
+            failed.add(row.invoice.formattedNumber);
+            continue;
+          }
+          await whatsapp.sendInvoiceWhatsApp(
+            row.invoice,
+            phone: row.phone!,
+            markdown: renderInvoiceEmail(template.body, current),
+          );
+          sent++;
+        } on Exception {
+          failed.add(row.invoice.formattedNumber);
+        }
+      }
+      if (mounted) {
+        final details = [
+          '${uiWords(context, 'Mensajes enviados por WhatsApp')}: $sent',
+          if (failed.isNotEmpty)
+            '${uiWords(context, 'Envíos sin confirmar')}: ${failed.join(', ')}',
+        ];
+        _notice(details.join(' · '));
+      }
+    } on Exception {
+      if (mounted) _notice('No se pudo preparar el envío por WhatsApp.');
+    } finally {
+      if (mounted) setState(() => _whatsappBusy = false);
+    }
+  }
+
   TemplateWorkspace? get _templateWorkspace {
     final workspace = widget.workspace;
     return workspace is TemplateWorkspace
@@ -3064,6 +3391,12 @@ class _WorkspaceState extends State<_Workspace> {
                     _connection.status == ConnectionStatus.linked
                 ? _offerInvoiceEmail
                 : null,
+            onWhatsApp:
+                _startupProfile == null &&
+                    _configuredWhatsApp != null &&
+                    !_whatsappBusy
+                ? _offerInvoiceWhatsApp
+                : null,
             onPdf:
                 _startupProfile == null &&
                     !_demo &&
@@ -3183,6 +3516,13 @@ class _WorkspaceState extends State<_Workspace> {
                   ),
                 ],
               )
+            : null,
+        whatsappPanel: _whatsappPairingWorkspace == null
+            ? null
+            : _whatsAppSettings(_whatsappPairingWorkspace!),
+        onForceWhatsAppUnlink:
+            _diagnostics.enabled && _whatsappPairingWorkspace != null
+            ? () => _unlinkWhatsApp(_whatsappPairingWorkspace!, force: true)
             : null,
         googleAuthorization: switch (widget.workspace) {
           GoogleBrowserAuthorization authorization =>
@@ -3531,7 +3871,7 @@ class _WorkspaceState extends State<_Workspace> {
       _bulkIssuing = false;
       if (mounted && issued > 0) {
         setState(_reloadLocal);
-        await _offerInvoiceEmail(emailable);
+        await _offerInvoiceDelivery(emailable);
         if (mounted) unawaited(_syncNow());
       }
     }
@@ -3576,7 +3916,7 @@ class _WorkspaceState extends State<_Workspace> {
       _refreshIssued();
     }
     if (result.invoice case final invoice?) {
-      await _offerInvoiceEmail([invoice]);
+      await _offerInvoiceDelivery([invoice]);
     }
     if (mounted && workspace != null) unawaited(_syncNow());
   }
@@ -4445,6 +4785,7 @@ class _Settings extends StatelessWidget {
     required this.updatePanel,
     required this.syncPanel,
     required this.gmailPanel,
+    required this.whatsappPanel,
     required this.googleAuthorization,
     required this.preferences,
     required this.demo,
@@ -4461,6 +4802,7 @@ class _Settings extends StatelessWidget {
     required this.onExportBackup,
     required this.onImportBackup,
     required this.onClearLocalCsv,
+    required this.onForceWhatsAppUnlink,
     required this.onSavePdfPreview,
     required this.onConfigureInvoiceLogo,
     required this.canUseWorkspace,
@@ -4477,6 +4819,7 @@ class _Settings extends StatelessWidget {
   final Widget? updatePanel;
   final Widget? syncPanel;
   final Widget? gmailPanel;
+  final Widget? whatsappPanel;
   final ValueListenable<Uri?>? googleAuthorization;
   final Widget preferences;
   final Widget? modeToggle;
@@ -4493,6 +4836,7 @@ class _Settings extends StatelessWidget {
   final VoidCallback? onExportBackup;
   final VoidCallback? onImportBackup;
   final VoidCallback? onClearLocalCsv;
+  final VoidCallback? onForceWhatsAppUnlink;
   final VoidCallback onSavePdfPreview;
   final VoidCallback onConfigureInvoiceLogo;
   final bool canUseWorkspace;
@@ -4533,7 +4877,8 @@ class _Settings extends StatelessWidget {
             onCopyDiagnostics != null ||
             onDownloadCertificate != null ||
             onRemoveCertificate != null ||
-            onClearLocalCsv != null)
+            onClearLocalCsv != null ||
+            onForceWhatsAppUnlink != null)
           _panel(
             context,
             Wrap(
@@ -4568,6 +4913,12 @@ class _Settings extends StatelessWidget {
                     onPressed: clear,
                     icon: const Icon(Icons.cleaning_services_outlined),
                     label: const UiText('Limpiar datos locales'),
+                  ),
+                if (onForceWhatsAppUnlink case final unlink?)
+                  TextButton.icon(
+                    onPressed: unlink,
+                    icon: const Icon(Icons.link_off),
+                    label: const UiText('Forzar desvinculación local'),
                   ),
               ],
             ),
@@ -4704,6 +5055,7 @@ class _Settings extends StatelessWidget {
                   ),
           ),
         if (gmailPanel case final gmail?) _panel(context, gmail),
+        if (whatsappPanel case final whatsapp?) _panel(context, whatsapp),
         if (profileRequired && connection.status == ConnectionStatus.linked)
           _panel(
             context,
