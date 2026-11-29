@@ -123,16 +123,14 @@ class _InvoicePagesState extends State<_InvoicePages> {
   Future<void> Function(List<IssuedInvoice>)? _sender(_SendVia via) =>
       via == _SendVia.email ? widget.onEmail : widget.onWhatsApp;
 
-  Future<void> _selectSend(_SendVia via) async {
+  Future<void> _confirmSend() async {
+    final via = _sendVia;
+    if (via == null || _sendSelection.isEmpty) return;
     final send = _sender(via);
     if (send == null) return;
-    if (_sendVia != via) {
-      setState(() => _sendVia = via);
-    } else if (_sendSelection.isNotEmpty) {
-      final selected = _sendSelection.values.toList();
-      setState(_clearSendSelection);
-      await send(selected);
-    }
+    final selected = _sendSelection.values.toList();
+    setState(_clearSendSelection);
+    await send(selected);
   }
 
   void _clearSendSelection() {
@@ -191,9 +189,13 @@ class _InvoicePagesState extends State<_InvoicePages> {
   Widget _sendButton(_SendVia via, String label, IconData icon) => IconButton(
     tooltip: uiWords(context, label),
     icon: Icon(icon),
-    onPressed: _sendVia == via && _sendSelection.isEmpty
+    isSelected: _sendVia == via,
+    onPressed: _sendVia == via
         ? null
-        : () => _selectSend(via),
+        : () => setState(() {
+            _clearSendSelection();
+            _sendVia = via;
+          }),
   );
 
   @override
@@ -222,23 +224,50 @@ class _InvoicePagesState extends State<_InvoicePages> {
             ),
           ),
           if (widget.onEmail != null)
-            _sendButton(_SendVia.email, 'Enviar comprobantes por email', Icons.email_outlined),
+            _sendButton(
+              _SendVia.email,
+              'Enviar comprobantes por email',
+              Icons.email_outlined,
+            ),
           if (widget.onWhatsApp != null)
-            _sendButton(_SendVia.whatsapp, 'Enviar comprobantes por WhatsApp', Icons.chat_outlined),
-          if (_sendVia != null)
-            IconButton(
-              tooltip: uiWords(context, 'Cancelar selección'),
-              icon: const Icon(Icons.close),
-              onPressed: () => setState(_clearSendSelection),
+            _sendButton(
+              _SendVia.whatsapp,
+              'Enviar comprobantes por WhatsApp',
+              Icons.chat_outlined,
             ),
         ],
       ),
-      if (_sendVia != null)
+      if (_sendVia != null) ...[
+        const SizedBox(height: 8),
         Text(
           _sendSelection.isEmpty
               ? uiWords(context, 'Seleccioná los comprobantes para enviar.')
               : '${uiWords(context, 'Comprobantes seleccionados')}: ${_sendSelection.length}',
         ),
+        Wrap(
+          alignment: WrapAlignment.end,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.blue.shade800,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: _sendSelection.isEmpty ? null : _confirmSend,
+              child: const UiText('Confirmar'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.grey.shade700,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => setState(_clearSendSelection),
+              child: const UiText('Cancelar'),
+            ),
+          ],
+        ),
+      ],
       const SizedBox(height: 12),
       Row(
         children: [

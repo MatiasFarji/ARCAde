@@ -73,6 +73,26 @@ void main() {
     }
   });
 
+  test('preserves hosted LID device addresses in message stanzas', () {
+    final message = WaNode(
+      'message',
+      attributes: {
+        'to': '123456789@lid',
+        'peer_recipient_pn': '12345678901@s.whatsapp.net',
+      },
+      children: [
+        WaNode('to', attributes: {'jid': '123456789:4@hosted.lid'}),
+        WaNode('to', attributes: {'jid': '123456789@hosted.lid'}),
+      ],
+    );
+    final decoded = WaNode.decode(message.encode());
+    expect(decoded.attributes, message.attributes);
+    expect(decoded.children.map((node) => node.attributes['jid']), [
+      '123456789:4@hosted.lid',
+      '123456789@hosted.lid',
+    ]);
+  });
+
   test('sends the protocol header only on the first binary frame', () async {
     final (socket, peer) = await _connectedSockets();
     final received = peer.take(2).toList();

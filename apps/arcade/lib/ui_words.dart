@@ -102,6 +102,8 @@ const _translations = <String, Map<String, String>>{
     'Configurar WhatsApp': 'Set up WhatsApp',
     'Desvincular WhatsApp': 'Unlink WhatsApp',
     'WhatsApp vinculado': 'WhatsApp linked',
+    'Se borró la vinculación local. Si el dispositivo sigue apareciendo en WhatsApp, quitalo desde Dispositivos vinculados.':
+        'The local pairing was cleared. If the device still appears in WhatsApp, remove it from Linked devices.',
     'WhatsApp desvinculado.': 'WhatsApp unlinked.',
     'No se pudo desvincular WhatsApp.': 'Could not unlink WhatsApp.',
     'No se pudo leer la vinculación guardada de WhatsApp.':
@@ -337,6 +339,7 @@ const _translations = <String, Map<String, String>>{
     "Cargando perfil": "Loading profile",
     "Procesando perfil": "Processing profile",
     "Cancelar": "Cancel",
+    "Confirmar": "Confirm",
     "Eliminar": "Delete",
     "Editar": "Edit",
     "Guardar": "Save",

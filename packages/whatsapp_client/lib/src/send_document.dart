@@ -172,6 +172,9 @@ Future<void> sendWhatsAppPdf(
       throw const FormatException('WhatsApp rechazó el mensaje.');
     }
     trace?.call('Envío: mensaje aceptado por WhatsApp.');
+  } on Exception catch (error) {
+    trace?.call('Envío: operación interrumpida (${error.runtimeType}).');
+    rethrow;
   } finally {
     await wire.close();
   }

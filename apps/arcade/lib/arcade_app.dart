@@ -464,6 +464,8 @@ class _WorkspaceState extends State<_Workspace> {
         _exportingBackup ||
         _openingInvoicePdf ||
         _gmailBusy ||
+        _whatsappBusy ||
+        _changingWhatsApp ||
         _arcaDialogOpen)
       return;
     if (choice == 'default') {
@@ -647,6 +649,8 @@ class _WorkspaceState extends State<_Workspace> {
       !_exportingBackup &&
       !_openingInvoicePdf &&
       !_gmailBusy &&
+      !_whatsappBusy &&
+      !_changingWhatsApp &&
       !_arcaDialogOpen &&
       !_removingCertificate;
 
@@ -2265,14 +2269,31 @@ class _WorkspaceState extends State<_Workspace> {
       if (force) {
         await pairing.clearLocalWhatsAppPairing();
       } else {
-        await pairing.unlinkWhatsApp();
+        try {
+          await pairing.unlinkWhatsApp();
+        } on Object catch (error) {
+          _diagnostics.record(
+            'WhatsApp: falló la baja remota (${error.runtimeType}).',
+          );
+          if (!identical(_whatsappPairingWorkspace, pairing) ||
+              scope != (_profiles?.activeProfile, _connection.account)) {
+            rethrow;
+          }
+          await pairing.clearLocalWhatsAppPairing();
+          if (mounted) {
+            _notice(
+              'Se borró la vinculación local. Si el dispositivo sigue apareciendo en WhatsApp, quitalo desde Dispositivos vinculados.',
+            );
+          }
+          return;
+        }
       }
       if (mounted) _notice('WhatsApp desvinculado.');
     } on WorkspaceFailure catch (error) {
       if (mounted) _notice(error.message);
     } on FormatException catch (error) {
       if (mounted) _notice(error.message);
-    } on Exception catch (error) {
+    } on Object catch (error) {
       _diagnostics.record(
         'WhatsApp: falló la desvinculación (${error.runtimeType}).',
       );
@@ -2292,6 +2313,8 @@ class _WorkspaceState extends State<_Workspace> {
   WhatsAppWorkspace? get _configuredWhatsApp {
     final workspace = widget.workspace;
     if (workspace is! WhatsAppWorkspace ||
+        kIsWeb ||
+        _changingWhatsApp ||
         _demo ||
         _profileRequired ||
         _connection.status != ConnectionStatus.linked) {
@@ -3521,7 +3544,11 @@ class _WorkspaceState extends State<_Workspace> {
             ? null
             : _whatsAppSettings(_whatsappPairingWorkspace!),
         onForceWhatsAppUnlink:
-            _diagnostics.enabled && _whatsappPairingWorkspace != null
+            _diagnostics.enabled &&
+                !_checking &&
+                !_whatsappBusy &&
+                !_changingWhatsApp &&
+                _whatsappPairingWorkspace != null
             ? () => _unlinkWhatsApp(_whatsappPairingWorkspace!, force: true)
             : null,
         googleAuthorization: switch (widget.workspace) {
@@ -3535,7 +3562,7 @@ class _WorkspaceState extends State<_Workspace> {
           widget.workspace?.connect,
           'Cuenta vinculada. Si la pestaña de Google sigue abierta, ya podés cerrarla.',
         ),
-        onDisconnect: _gmailBusy
+        onDisconnect: _gmailBusy || _whatsappBusy || _changingWhatsApp
             ? null
             : () => _checkGoogle(widget.workspace?.disconnect),
         onCopyDiagnostics: _diagnostics.enabled ? _copyDiagnostics : null,

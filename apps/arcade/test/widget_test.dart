@@ -42,10 +42,6 @@ void main() {
     expect(force, findsNothing);
     expect(configure, findsNothing);
     expect(unlink, findsOneWidget);
-    await tester.ensureVisible(unlink);
-    await tester.tap(unlink);
-    await tester.pumpAndSettle();
-    expect(workspace.address, 'stored');
     for (final key in [
       LogicalKeyboardKey.digit1,
       LogicalKeyboardKey.digit3,
@@ -63,6 +59,26 @@ void main() {
     expect(workspace.address, isNull);
     expect(unlink, findsNothing);
     expect(configure, findsOneWidget);
+  });
+
+  testWidgets('WhatsApp clears local pairing when remote unlink fails', (
+    tester,
+  ) async {
+    final workspace = _PairingWorkspace()..address = 'stored';
+    await tester.pumpWidget(
+      ArcadeApp(repository: workspace, workspace: workspace),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Configuración').last);
+    await tester.pumpAndSettle();
+    final unlink = find.text('Desvincular WhatsApp');
+    await tester.ensureVisible(unlink);
+    await tester.tap(unlink);
+    await tester.pumpAndSettle();
+    expect(workspace.address, isNull);
+    expect(unlink, findsNothing);
+    expect(find.text('Configurar WhatsApp'), findsOneWidget);
+    expect(find.textContaining('Se borró la vinculación local.'), findsOneWidget);
   });
 
   testWidgets(
@@ -300,7 +316,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byType(Checkbox).first);
       await tester.pumpAndSettle();
-      await tester.tap(send);
+      expect(selected, isNull);
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirmar'));
       await tester.pumpAndSettle();
       expect(selected, [invoice]);
     },
@@ -1522,6 +1539,14 @@ void main() {
     await tester.ensureVisible(mail);
     await tester.tap(mail);
     await tester.pumpAndSettle();
+    final confirmSend = find.widgetWithText(FilledButton, 'Confirmar');
+    expect(tester.widget<FilledButton>(confirmSend).onPressed, isNull);
+    final cancel = find.widgetWithText(FilledButton, 'Cancelar');
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    expect(confirmSend, findsNothing);
+    await tester.tap(mail);
+    await tester.pumpAndSettle();
     final selection = find.descendant(
       of: result,
       matching: find.byType(Checkbox),
@@ -1529,8 +1554,8 @@ void main() {
     await tester.ensureVisible(selection);
     await tester.tap(selection);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(mail);
-    await tester.tap(mail);
+    await tester.ensureVisible(confirmSend);
+    await tester.tap(confirmSend);
     await tester.pumpAndSettle();
     await tester.tap(find.byType(DropdownButtonFormField<String>).last);
     await tester.pumpAndSettle();
@@ -2401,7 +2426,11 @@ final class _TestProfileWorkspace extends _TestWorkspace
 
 final class _PairingWorkspace extends _TestWorkspace
     implements WhatsAppPairingWorkspace {
-  _PairingWorkspace() : super(initialStatus: ConnectionStatus.linked);
+  _PairingWorkspace()
+    : super(
+        initialStatus: ConnectionStatus.linked,
+        certificate: (cuit: '20000000000', expiresAt: DateTime.utc(2030)),
+      );
   String? address;
 
   @override
