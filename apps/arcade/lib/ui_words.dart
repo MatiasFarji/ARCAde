@@ -198,6 +198,11 @@ const _translations = <String, Map<String, String>>{
     "IVA Responsable Inscripto": "VAT-registered taxpayer",
     "Responsable Monotributo": "Monotributo taxpayer",
     "Consumidor Final": "Final consumer",
+    'Consumidor final sin identificar': 'Unidentified final consumer',
+    'Agregar consumidor final sin identificar':
+        'Add unidentified final consumer',
+    'Quitar fila': 'Remove row',
+    r'Para un total de $10.000.000 o más, identificá al consumidor final antes de emitir.': 'Identify the final consumer before issuing an invoice totaling ARS 10,000,000 or more.',
     "IVA Sujeto Exento": "VAT-exempt taxpayer",
     "Sujeto No Categorizado": "Uncategorized taxpayer",
     "Proveedor del Exterior": "Foreign supplier",

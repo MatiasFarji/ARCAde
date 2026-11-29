@@ -1324,13 +1324,6 @@ class _WorkspaceState extends State<_Workspace> {
     }
     if (!mounted || !_canEdit) return;
     final padron = widget.padron ?? widget.workspace?.padron;
-    if (clients.isEmpty &&
-        padron == null &&
-        prefill == null &&
-        original == null) {
-      _select(_Section.clients);
-      return;
-    }
     final workspace = widget.workspace;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     InvoiceIssueResult? authorized;
@@ -3426,6 +3419,17 @@ class _WorkspaceState extends State<_Workspace> {
           ),
         );
         if (!mounted || selected != true) return;
+      }
+      for (final (index, row) in prepared.indexed) {
+        final draft = row.invoice.draft;
+        if (draft.client.taxId?.trim().isNotEmpty == true) continue;
+        final total =
+            rates[index]?.amounts(draft, inclusive: _priceIncludesVat).total ??
+            draft.subtotal;
+        if (consumerFinalRequiresIdentification(total)) {
+          _notice(finalConsumerIdentificationMessage);
+          return;
+        }
       }
       final confirmed = await showDialog<bool>(
         context: context,

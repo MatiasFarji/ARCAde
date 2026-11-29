@@ -2495,12 +2495,16 @@ final class GoogleWorkspace
           vatStatus: issuerVat,
         ),
         receiver: (
-          name: details.invoice[2],
+          name: documentType == 99 && documentNumber == 0
+              ? 'A CONSUMIDOR FINAL'
+              : details.invoice[2],
           taxId: details.invoice[7],
           address: receiverAddress,
           vatStatus: vat,
         ),
-        receiverDocument: (type: documentType, number: documentNumber),
+        receiverDocument: documentType == 99 && documentNumber == 0
+            ? null
+            : (type: documentType, number: documentNumber),
         lines: [
           for (final item in details.items)
             (
@@ -2887,9 +2891,11 @@ final class GoogleWorkspace
       if (general && rate == null) {
         throw const WorkspaceFailure('Seleccioná la alícuota de IVA.');
       }
-      if (general &&
-          (draft.client.taxId?.trim().isNotEmpty != true) &&
-          (!const {6, 8}.contains(documentType) || details.vatId != 5)) {
+      final receiverUnidentified =
+          draft.client.taxId?.trim().isNotEmpty != true;
+      if (receiverUnidentified &&
+          (!const {6, 8, 11, 13}.contains(documentType) ||
+              details.vatId != 5)) {
         throw const WorkspaceFailure(
           'Ingresá el CUIT del receptor para esta condición de IVA.',
         );
@@ -2901,6 +2907,9 @@ final class GoogleWorkspace
           ? rate!.amounts(draft, inclusive: inclusive)
           : null;
       final total = amounts?.total ?? draft.subtotal;
+      if (receiverUnidentified && consumerFinalRequiresIdentification(total)) {
+        throw const WorkspaceFailure(finalConsumerIdentificationMessage);
+      }
       final points = await billing.caePointsOfSale(generalOnly: general);
       if (!points.contains(point)) {
         throw const WorkspaceFailure(
@@ -3191,7 +3200,8 @@ final class GoogleWorkspace
     final originalTotal = Money.tryParse(original.fieldText('ImpTotal') ?? '');
     final result = original.fieldText('Resultado');
     final receiver = taxId?.trim() ?? '';
-    final anonymous = associated.documentType == 6 && receiver.isEmpty;
+    final anonymous =
+        const {6, 11}.contains(associated.documentType) && receiver.isEmpty;
     if (original.fieldText('CbteTipo') != '${associated.documentType}' ||
         int.tryParse(original.fieldText('PtoVta') ?? '') !=
             associated.pointOfSale ||
@@ -3211,7 +3221,7 @@ final class GoogleWorkspace
       );
     }
     final vat = int.tryParse(
-      original.fieldText('CondicionIVAReceptorId') ?? '',
+      original.fieldText('CondicionIVAReceptorId') ?? (anonymous && associated.documentType == 11 ? '5' : ''),
     );
     InvoiceVatRate? rate;
     if (associated.documentType != 11) {

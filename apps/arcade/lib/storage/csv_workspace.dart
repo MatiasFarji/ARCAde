@@ -842,7 +842,10 @@ final class CsvWorkspace implements DraftRepository {
     String? changedAt,
   }) {
     final timestamp = changedAt ?? createdAt;
-    final client = draft.localId == null && draft.creditNoteFor == null
+    final client =
+        draft.localId == null &&
+            draft.creditNoteFor == null &&
+            draft.client.id != unidentifiedFinalConsumer.id
         ? _storeClient(snapshot, draft.client, timestamp)
         : [
             draft.client.id,

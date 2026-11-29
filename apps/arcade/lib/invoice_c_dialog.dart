@@ -59,6 +59,11 @@ class _InvoiceCDialogState extends State<InvoiceCDialog> {
     final fiscalTotal = _rate
         ?.amounts(widget.draft, inclusive: widget.priceIncludesVat)
         .total;
+    final total = fiscalTotal ?? widget.draft.subtotal;
+    final requiresDocument =
+        (widget.draft.client.taxId?.trim().isNotEmpty != true) &&
+        (!widget.requiresVat || fiscalTotal != null) &&
+        consumerFinalRequiresIdentification(total);
     return AlertDialog(
       title: UiText(
         widget.draft.creditNoteFor == null
@@ -82,9 +87,7 @@ class _InvoiceCDialogState extends State<InvoiceCDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             CopyableText(
-              child: Text(
-                '${widget.draft.client.name} · ${(fiscalTotal ?? widget.draft.subtotal).display}',
-              ),
+              child: Text('${widget.draft.client.name} · ${total.display}'),
             ),
             const SizedBox(height: 12),
             CopyableText(
@@ -98,6 +101,10 @@ class _InvoiceCDialogState extends State<InvoiceCDialog> {
                   'Factura asociada · ${formattedCreditReference(invoice.pointOfSale, invoice.number)}',
                 ),
               ),
+            if (requiresDocument) ...[
+              const SizedBox(height: 12),
+              const UiText(finalConsumerIdentificationMessage),
+            ],
             if (widget.vat.manualSelectionReason case final reason?) ...[
               const SizedBox(height: 12),
               CopyableText(child: UiText(reason)),
@@ -182,6 +189,7 @@ class _InvoiceCDialogState extends State<InvoiceCDialog> {
         FilledButton(
           onPressed:
               _vat == null ||
+                  requiresDocument ||
                   !_billingDates.valid ||
                   (widget.requiresVat && _rate == null)
               ? null

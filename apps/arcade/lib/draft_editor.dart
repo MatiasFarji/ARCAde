@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'ui_words.dart';
+import 'workspace.dart';
 import 'billing_statistics.dart';
 
 import 'client_lookup.dart';
@@ -58,7 +59,7 @@ class _DraftEditorState extends State<DraftEditor> {
   late final _associatedNumber = TextEditingController(
     text: _initial?.creditNoteFor?.number.toString(),
   );
-  late final _clients = [...widget.clients];
+  late final _clients = [...widget.clients, unidentifiedFinalConsumer];
   Client? _client;
   BillingStatistics? _statistics;
   late final List<String?> _initialFields;
@@ -381,7 +382,12 @@ class _DraftEditorState extends State<DraftEditor> {
                               for (final client in _clients)
                                 DropdownMenuItem(
                                   value: client,
-                                  child: Text(client.name),
+                                  child:
+                                      client.id == unidentifiedFinalConsumer.id
+                                      ? const UiText(
+                                          'Consumidor final sin identificar',
+                                        )
+                                      : Text(client.name),
                                 ),
                             ],
                             onChanged: _selectClient,

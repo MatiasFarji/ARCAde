@@ -297,34 +297,95 @@ final class InvoicePdf {
           ),
         ],
         pw.SizedBox(height: 2),
-        _frame(
-          pw.Container(
-            constraints: const pw.BoxConstraints(minHeight: 60),
-            child: pw.Row(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Expanded(
-                  child: _labels([
-                    'CUIT: ${receiver.taxId}',
-                    'Condición frente al IVA: ${receiver.vatStatus}',
-                    'Condiciones de venta: ${saleTerms ?? '—'}',
-                    if (relatedDocument case final related?)
-                      'Comprobante asociado: $related',
-                  ]),
-                ),
-                pw.Expanded(
-                  child: _labels([
-                    'Apellido y Nombre / Razón Social: ${receiver.name}',
-                    'Domicilio: ${receiver.address}',
-                  ], right: true),
-                ),
-              ],
+        if (_isUnidentifiedConsumerInvoice)
+          _unidentifiedConsumerBox()
+        else
+          _frame(
+            pw.Container(
+              constraints: const pw.BoxConstraints(minHeight: 60),
+              child: pw.Row(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Expanded(
+                    child: _labels([
+                      if (receiver.taxId.isNotEmpty) 'CUIT: ${receiver.taxId}',
+                      'Condición frente al IVA: ${receiver.vatStatus}',
+                      'Condiciones de venta: ${saleTerms ?? '—'}',
+                      if (relatedDocument case final related?)
+                        'Comprobante asociado: $related',
+                    ]),
+                  ),
+                  pw.Expanded(
+                    child: _labels([
+                      'Apellido y Nombre / Razón Social: ${receiver.name}',
+                      'Domicilio: ${receiver.address}',
+                    ], right: true),
+                  ),
+                ],
+              ),
             ),
+            padding: 4,
           ),
-          padding: 4,
-        ),
         pw.SizedBox(height: 2),
       ],
+    );
+  }
+
+  bool get _isUnidentifiedConsumerInvoice =>
+      const {6, 11}.contains(documentType) &&
+      receiver.taxId.trim().isEmpty &&
+      receiver.vatStatus.trim().toLowerCase() == 'consumidor final' &&
+      (receiverDocument == null || receiverDocument == (type: 99, number: 0));
+
+  pw.Widget _unidentifiedConsumerBox() {
+    const size = 8.5;
+    pw.Widget field(String label, String value, double labelWidth) => pw.Row(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        pw.SizedBox(
+          width: labelWidth,
+          child: _bold(label, size: size),
+        ),
+        pw.Expanded(
+          child: pw.Text(value, style: const pw.TextStyle(fontSize: size)),
+        ),
+      ],
+    );
+
+    return _frame(
+      pw.Container(
+        constraints: const pw.BoxConstraints(minHeight: 54),
+        child: pw.Row(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Expanded(
+              flex: 33,
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  field('Doc.:', '-', 24),
+                  pw.SizedBox(height: 7),
+                  field('Condición frente al IVA:', 'Consumidor Final', 110),
+                  pw.SizedBox(height: 10),
+                  field('Condición de venta:', saleTerms ?? '—', 92),
+                ],
+              ),
+            ),
+            pw.Expanded(
+              flex: 27,
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.end,
+                children: [
+                  _bold('Apellido y Nombre / Razón Social:', size: size),
+                  pw.SizedBox(height: 7),
+                  _bold('Domicilio:', size: size),
+                ],
+              ),
+            ),
+            pw.Spacer(flex: 40),
+          ],
+        ),
+      ),
     );
   }
 

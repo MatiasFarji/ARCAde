@@ -431,6 +431,33 @@ void main() {
     );
   });
 
+  test(
+    'stores an unidentified consumer draft outside the client catalog',
+    () async {
+      final root = await Directory.systemTemp.createTemp('arcade-draft-');
+      addTearDown(() => root.delete(recursive: true));
+      final workspace = CsvWorkspace(root);
+      await workspace.initialize();
+      await workspace.save(
+        InvoiceDraft(
+          client: unidentifiedFinalConsumer,
+          description: 'Servicio',
+          quantity: Quantity.tryParse('1')!,
+          unitPrice: Money.tryParse('120')!,
+        ),
+      );
+
+      final draft = (await CsvWorkspace(root).list()).single;
+      expect(draft.client.id, unidentifiedFinalConsumer.id);
+      expect(draft.client.taxId, isNull);
+      expect(await workspace.clients(), isEmpty);
+      expect(
+        (await workspace.catalogSyncSnapshot('clients')).mutations,
+        isEmpty,
+      );
+    },
+  );
+
   test('migrates schema 1 through all four steps in one snapshot', () async {
     final root = await Directory.systemTemp.createTemp('arcade-migrate-');
     addTearDown(() => root.delete(recursive: true));

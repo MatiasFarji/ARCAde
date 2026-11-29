@@ -46,6 +46,14 @@ abstract interface class DriveDiagnosticsWorkspace {
   Future<List<({String path, bool folder})>> driveInventory();
 }
 
+const unidentifiedFinalConsumer = Client(
+  id: 'unidentified-final-consumer',
+  name: 'Consumidor final',
+);
+
+const finalConsumerIdentificationMessage =
+    r'Para un total de $10.000.000 o más, identificá al consumidor final antes de emitir.';
+
 typedef InvoiceIssueResult = ({String message, IssuedInvoice? invoice});
 
 abstract interface class TemplateWorkspace {

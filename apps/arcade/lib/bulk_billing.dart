@@ -182,7 +182,14 @@ class _BulkBillingState extends State<BulkBilling> {
               ? a.name.toLowerCase().compareTo(b.name.toLowerCase())
               : count;
         });
-      final existing = {for (final row in _rows) row.client.id: row};
+      final existing = {
+        for (final row in _rows)
+          if (row.client.id != unidentifiedFinalConsumer.id) row.client.id: row,
+      };
+      final anonymousRows = [
+        for (final row in _rows)
+          if (row.client.id == unidentifiedFinalConsumer.id) row,
+      ];
       final chosen = await showDialog<Set<String>>(
         context: context,
         builder: (_) => _BulkClientDialog(
@@ -198,6 +205,7 @@ class _BulkBillingState extends State<BulkBilling> {
       );
       if (chosen == null || !mounted) return;
       setState(() {
+        final keepAnonymous = !_rows.any((row) => row.result != null);
         _rows.clear();
         for (final group in _customerGroups(
           ranked.where((client) => chosen.contains(client.id)),
@@ -231,10 +239,25 @@ class _BulkBillingState extends State<BulkBilling> {
             _rows.add(row);
           }
         }
+        if (keepAnonymous) _rows.addAll(anonymousRows);
       });
     } finally {
       if (mounted) setState(() => _selecting = false);
     }
+  }
+
+  void _addUnidentifiedConsumer() {
+    setState(() {
+      _rows.add(
+        _BillingRow(
+          unidentifiedFinalConsumer,
+          BillingPeriodSelection(
+            issuedOn: _issuedOn,
+            due: _issuedOn,
+          ).withPreset(-1, 'Mes'),
+        ),
+      );
+    });
   }
 
   InvoiceItem _catalogItem(Product product) => InvoiceItem(
@@ -517,7 +540,6 @@ class _BulkBillingState extends State<BulkBilling> {
         return const UiText('No se pudieron cargar clientes y productos.');
       if (!snapshot.hasData) return const LinearProgressIndicator();
       final (clients, products) = snapshot.requireData;
-      if (clients.isEmpty) return const UiText('Todavía no hay clientes');
       final waiting = _rows.where((row) => row.result == null).toList();
       final showDates = _rows.any((row) => row.dates.includesServices);
       return Column(
@@ -528,26 +550,40 @@ class _BulkBillingState extends State<BulkBilling> {
               width: 420,
               child: Column(
                 children: [
-                  TextField(
-                    controller: _count,
-                    enabled: !_working && !_selecting,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: InputDecoration(
-                      label: const UiText('Cantidad de clientes a facturar'),
-                      error: _countError == null ? null : UiText(_countError!),
+                  if (clients.isNotEmpty) ...[
+                    TextField(
+                      controller: _count,
+                      enabled: !_working && !_selecting,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: InputDecoration(
+                        label: const UiText('Cantidad de clientes a facturar'),
+                        error: _countError == null
+                            ? null
+                            : UiText(_countError!),
+                      ),
+                      onSubmitted: (_) {
+                        if (!_working && !_selecting)
+                          _selectClients(clients, products);
+                      },
                     ),
-                    onSubmitted: (_) {
-                      if (!_working && !_selecting)
-                        _selectClients(clients, products);
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  FilledButton.tonal(
+                    const SizedBox(height: 10),
+                    FilledButton.tonal(
+                      onPressed: _working || _selecting
+                          ? null
+                          : () => _selectClients(clients, products),
+                      child: const UiText('Seleccionar clientes'),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  OutlinedButton.icon(
                     onPressed: _working || _selecting
                         ? null
-                        : () => _selectClients(clients, products),
-                    child: const UiText('Seleccionar clientes'),
+                        : _addUnidentifiedConsumer,
+                    icon: const Icon(Icons.person_add_alt_1),
+                    label: const UiText(
+                      'Agregar consumidor final sin identificar',
+                    ),
                   ),
                 ],
               ),
@@ -632,7 +668,35 @@ class _BulkBillingState extends State<BulkBilling> {
                             ),
                           RecordCard(
                             child: _tableRow([
-                              Expanded(flex: 3, child: Text(row.client.name)),
+                              Expanded(
+                                flex: 3,
+                                child:
+                                    row.client.id ==
+                                        unidentifiedFinalConsumer.id
+                                    ? Row(
+                                        children: [
+                                          const Expanded(
+                                            child: UiText(
+                                              'Consumidor final sin identificar',
+                                            ),
+                                          ),
+                                          if (row.result == null)
+                                            IconButton(
+                                              tooltip: uiWords(
+                                                context,
+                                                'Quitar fila',
+                                              ),
+                                              onPressed: _working || _selecting
+                                                  ? null
+                                                  : () => setState(
+                                                      () => _rows.remove(row),
+                                                    ),
+                                              icon: const Icon(Icons.close),
+                                            ),
+                                        ],
+                                      )
+                                    : Text(row.client.name),
+                              ),
                               _cell(
                                 row,
                                 _Cell.products,
@@ -833,7 +897,7 @@ class _BulkBillingState extends State<BulkBilling> {
     flex: 3,
     child: Builder(
       builder: (anchor) => TextButton(
-        key: ValueKey((row.client.id, cell.name)),
+        key: row.cellKey(cell),
         onPressed: _working || row.result != null
             ? null
             : () => _registerTap(row, cell, products, anchor: anchor),
@@ -857,7 +921,7 @@ class _BulkBillingState extends State<BulkBilling> {
   ) => Expanded(
     flex: flex,
     child: InkWell(
-      key: ValueKey((row.client.id, cell.name)),
+      key: row.cellKey(cell),
       onTap: _working || row.result != null
           ? null
           : () => _registerTap(row, cell, products),
@@ -884,6 +948,10 @@ class _BulkBillingState extends State<BulkBilling> {
 class _BillingRow {
   _BillingRow(this.client, this.dates);
   final Client client;
+  Key cellKey(_Cell cell) => client.id == unidentifiedFinalConsumer.id
+      ? ValueKey((this, cell.name))
+      : ValueKey((client.id, cell.name));
+
   BillingPeriodSelection dates;
   String saleTerms = invoiceSaleTerms.first;
   List<InvoiceItem> items = [];

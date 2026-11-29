@@ -240,17 +240,18 @@ void main() {
       wsaa,
       '20100000017',
     ).receiverVatSelection(invoiceClass: 'C', receiverTaxId: null);
-    expect(result.options, [
-      (id: 5, label: 'Consumidor Final'),
-      (id: 6, label: 'Responsable Monotributo'),
-    ]);
+    expect(result.options, [(id: 5, label: 'Consumidor Final')]);
     expect(result.detected, isNull);
+    expect(result.suggested, (id: 5, label: 'Consumidor Final'));
     expect(result.manualSelectionReason, contains('no tiene un CUIT'));
     final denied = await WsfeClient(
       wsaa,
       '20100000017',
     ).receiverVatSelection(invoiceClass: 'C', receiverTaxId: '20100000017');
-    expect(denied.options, result.options);
+    expect(denied.options, [
+      (id: 5, label: 'Consumidor Final'),
+      (id: 6, label: 'Responsable Monotributo'),
+    ]);
     expect(denied.detected, isNull);
     expect(denied.suggested, isNull);
     expect(denied.manualSelectionReason, contains('Constancia de Inscripción'));
@@ -261,7 +262,7 @@ void main() {
     ).receiverVatSelection(invoiceClass: 'C', receiverTaxId: '20100000017');
     expect(incomplete.detected, isNull);
     expect(incomplete.suggested, (id: 5, label: 'Consumidor Final'));
-    expect(incomplete.options, result.options);
+    expect(incomplete.options, denied.options);
     expect(incomplete.manualSelectionReason, contains('nombre o apellido'));
     category = 'A LOCACIONES DE SERVICIOS';
     final monotributo = await WsfeClient(
@@ -275,6 +276,55 @@ void main() {
       '20100000017',
     ).receiverVatSelection(invoiceClass: 'C', receiverTaxId: '20100000017');
     expect(special.detected, isNull);
+  });
+
+  test('sends a class C invoice without receiver ID below the limit', () async {
+    var authorizations = 0;
+    final client = MockClient((request) async {
+      if (request.url.host == 'wsaa.afip.gov.ar') return _ticket();
+      authorizations++;
+      for (final (tag, value) in [
+        ('CbteTipo', '11'),
+        ('DocTipo', '99'),
+        ('DocNro', '0'),
+        ('CondicionIVAReceptorId', '5'),
+        ('ImpTotal', '9999999.99'),
+        ('ImpNeto', '9999999.99'),
+        ('ImpIVA', '0.00'),
+      ]) {
+        expect(request.body, contains('<svc:$tag>$value</svc:$tag>'));
+      }
+      return _soap(_wsfe, 'FECAESolicitarResponse', '''
+<FECAESolicitarResult>
+<FeCabResp><Cuit>20100000017</Cuit><PtoVta>6</PtoVta><CbteTipo>11</CbteTipo><CantReg>1</CantReg><Resultado>A</Resultado></FeCabResp>
+<FeDetResp><FECAEDetResponse><Concepto>1</Concepto><DocTipo>99</DocTipo><DocNro>0</DocNro><CbteDesde>1</CbteDesde><CbteHasta>1</CbteHasta><Resultado>A</Resultado><CAE>12345678901234</CAE><CAEFchVto>20270111</CAEFchVto></FECAEDetResponse></FeDetResp>
+</FECAESolicitarResult>
+''');
+    });
+    final billing = WsfeClient(
+      WsaaClient(
+        ArcaSoapClient(
+          httpClient: client,
+          environment: ArcaEnvironment.production,
+        ),
+        _Signer(),
+        clock: () => _clock,
+      ),
+      '20100000017',
+    );
+    Future<InvoiceCAuthorization> issue(String total) =>
+        billing.requestInvoiceC(
+          pointOfSale: 6,
+          number: 1,
+          receiver: const Client(id: 'consumer', name: 'Consumidor final'),
+          receiverVatId: 5,
+          total: Money.tryParse(total)!,
+          issuedOn: '20270101',
+          concept: 1,
+        );
+    expect((await issue('9999999.99')).cae, '12345678901234');
+    await expectLater(issue('10000000.00'), throwsArgumentError);
+    expect(authorizations, 1);
   });
 
   test(

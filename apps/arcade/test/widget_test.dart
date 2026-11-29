@@ -4,6 +4,8 @@ import 'package:arca_client/arca_client.dart';
 import 'package:arcade/arca_certificate_dialog.dart';
 import 'package:arcade/app_configuration.dart';
 import 'package:arcade/billing_statistics.dart';
+import 'package:arcade/bulk_billing.dart';
+import 'package:arcade/draft_editor.dart';
 import 'package:arcade/email_templates.dart';
 import 'package:arcade/billing_period_fields.dart';
 import 'package:arcade/main.dart';
@@ -23,6 +25,45 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 
 void main() {
+  testWidgets('ofrece consumidor final sin un catálogo de clientes', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: DraftEditor(clients: [], demo: false)),
+    );
+    await tester.tap(find.byType(DropdownButtonFormField<Client>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Consumidor final sin identificar').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Consumidor final sin identificar'), findsOneWidget);
+  });
+
+  testWidgets('agrega y quita filas de consumidor final en un lote', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BulkBilling(
+            workspace: _TestBulkWorkspace(),
+            statisticsEnabled: false,
+            onIssue: null,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final add = find.text('Agregar consumidor final sin identificar');
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(find.text('Consumidor final sin identificar'), findsNWidgets(2));
+    await tester.tap(find.widgetWithIcon(IconButton, Icons.close).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Consumidor final sin identificar'), findsOneWidget);
+  });
+
   testWidgets('combina campos elegidos de dos versiones de un cliente', (
     tester,
   ) async {

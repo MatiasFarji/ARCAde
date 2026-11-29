@@ -27,6 +27,12 @@ typedef ReceiverVatSelection = ({
   InvoiceVatRate? originalRate,
 });
 
+// RG 1415, Anexo II, apartado A, título II, inciso d (RG 5824).
+final _consumerIdentificationThreshold = BigInt.from(1000000000);
+
+bool consumerFinalRequiresIdentification(Money total) =>
+    total.cents >= _consumerIdentificationThreshold;
+
 String regularInvoiceClass(int receiverVatId) =>
     const {1, 6, 13, 16}.contains(receiverVatId) ? 'A' : 'B';
 
@@ -103,16 +109,16 @@ final class WsfeClient {
     int? originalVatId,
     InvoiceVatRate? originalRate,
   }) async {
-    final options = invoiceClass == 'AB'
-        ? [
-            for (final invoiceOption in ['A', 'B'])
-              for (final option in await receiverVatOptions(invoiceOption))
-                if (regularInvoiceClass(option.id) == invoiceOption &&
-                    (receiverTaxId?.trim().isNotEmpty == true ||
-                        option.id == 5))
-                  option,
-          ]
-        : await receiverVatOptions(invoiceClass);
+    final hasDocument = receiverTaxId?.trim().isNotEmpty == true;
+    final options = [
+      for (final invoiceOption
+          in invoiceClass == 'AB' ? ['A', 'B'] : [invoiceClass])
+        for (final option in await receiverVatOptions(invoiceOption))
+          if ((invoiceClass != 'AB' ||
+                  regularInvoiceClass(option.id) == invoiceOption) &&
+              (hasDocument || option.id == 5))
+            option,
+    ];
     if (options.isEmpty) {
       throw ArcaProtocolException(
         'ARCA no devolvió condiciones de IVA para comprobantes clase $invoiceClass.',
@@ -138,9 +144,7 @@ final class WsfeClient {
     String reason;
     ReceiverVatOption? suggested;
     if (receiverTaxId == null || receiverTaxId.trim().isEmpty) {
-      if (invoiceClass == 'AB') {
-        suggested = options.where((option) => option.id == 5).firstOrNull;
-      }
+      suggested = options.singleWhere((option) => option.id == 5);
       reason = 'El receptor no tiene un CUIT para consultar en ARCA.';
     } else {
       try {
@@ -339,11 +343,16 @@ final class WsfeClient {
     final receiverCuit = receiver.taxId?.trim() ?? '';
     final anonymous =
         receiverCuit.isEmpty &&
-        const {6, 8}.contains(documentType) &&
+        const {6, 8, 11, 13}.contains(documentType) &&
         receiverVatId == 5;
     final taxId = anonymous ? '0' : receiverCuit;
     final receiverDocument = anonymous ? 99 : 80;
     if (!anonymous) _validateCuit(taxId);
+    if (anonymous && consumerFinalRequiresIdentification(total)) {
+      throw ArgumentError(
+        'El importe requiere identificar al consumidor final.',
+      );
+    }
     final hasVat = const {1, 3, 6, 8}.contains(documentType);
     if (creditNoteFor == null
         ? !creditNoteTypes.containsKey(documentType)
