@@ -482,6 +482,22 @@ const _translations = <String, Map<String, String>>{
     "Procesando…": "Processing…",
     "Quitá los ítems que no querés acreditar y ajustá las cantidades o los importes de los demás.": "Remove the items you do not want to credit and adjust the quantities or amounts of the remaining items.",
     "Cliente": "Customer",
+    'Buscar cliente por Nombre / Razón social (Beta)':
+        'Find customer by name / business name (Beta)',
+    'Proveedor de terceros': 'Third-party provider',
+    'Esta funcionalidad utiliza un proveedor de terceros para la búsqueda.':
+        'This feature uses a third-party provider for searches.',
+    'Nombre / Razón social': 'Name / Business name',
+    'Ingresá un nombre o razón social.': 'Enter a name or business name.',
+    'No se encontraron coincidencias.': 'No matches found.',
+    'No se pudo consultar el proveedor.': 'Could not reach the provider.',
+    'No se pudo consultar el padrón.': 'Could not query the tax registry.',
+    'El padrón no informó un domicilio fiscal.':
+        'The tax registry did not provide a fiscal address.',
+    'Domicilio fiscal': 'Fiscal address',
+    'Ver más detalles': 'View more details',
+    'Cargar más resultados': 'Load more results',
+    'años': 'years old',
     "Buscar cliente por DNI o CUIT/CUIL": "Find customer by DNI or CUIT/CUIL",
     "Agregar ítem": "Add item",
     "Quitar ítem": "Remove item",

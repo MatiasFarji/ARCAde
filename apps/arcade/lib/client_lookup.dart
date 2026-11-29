@@ -2,12 +2,19 @@ import 'package:arca_client/arca_client.dart';
 import 'package:billing_domain/billing_domain.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'client_name_lookup.dart';
 import 'ui_words.dart';
 
 class ClientLookup extends StatefulWidget {
-  const ClientLookup({super.key, required this.padron, this.trace});
+  const ClientLookup({
+    super.key,
+    required this.padron,
+    this.trace,
+    this.offerNameLookup = true,
+  });
 
   final PadronService padron;
+  final bool offerNameLookup;
   final void Function(String)? trace;
 
   @override
@@ -86,6 +93,14 @@ class _ClientLookupState extends State<ClientLookup> {
     }
   }
 
+  Future<void> _searchByName() async {
+    final client = await showDialog<Client>(
+      context: context,
+      builder: (_) => ClientNameLookup(padron: widget.padron),
+    );
+    if (mounted && client != null) Navigator.pop(context, client);
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const UiText('Buscar cliente por DNI o CUIT/CUIL'),
@@ -121,6 +136,11 @@ class _ClientLookupState extends State<ClientLookup> {
             onPressed: _loading ? null : _search,
             child: const UiText('Buscar en padrón'),
           ),
+          if (widget.offerNameLookup)
+            TextButton(
+              onPressed: _loading ? null : _searchByName,
+              child: const UiText(clientNameLookupLabel),
+            ),
           if (_loading) const LinearProgressIndicator(),
           if (_message case final message?) UiText(message),
           if (_results.length > 1)

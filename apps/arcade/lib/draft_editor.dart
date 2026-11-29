@@ -8,6 +8,7 @@ import 'workspace.dart';
 import 'billing_statistics.dart';
 
 import 'client_lookup.dart';
+import 'client_name_lookup.dart';
 import 'client_details_dialog.dart';
 
 class DraftEditor extends StatefulWidget {
@@ -193,10 +194,16 @@ class _DraftEditorState extends State<DraftEditor> {
     return total;
   }
 
-  Future<void> _lookup(PadronService padron) async {
+  Future<void> _lookup(PadronService padron, {bool byName = false}) async {
     final found = await showDialog<Client>(
       context: context,
-      builder: (_) => ClientLookup(padron: padron, trace: widget.trace),
+      builder: (_) => byName
+          ? ClientNameLookup(padron: padron)
+          : ClientLookup(
+              padron: padron,
+              trace: widget.trace,
+              offerNameLookup: false,
+            ),
     );
     if (!mounted || found == null) return;
     final existing = _clients
@@ -403,6 +410,14 @@ class _DraftEditorState extends State<DraftEditor> {
                                 child: const UiText(
                                   'Buscar cliente por DNI o CUIT/CUIL',
                                 ),
+                              ),
+                            ),
+                          if (widget.padron case final padron?)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton(
+                                onPressed: () => _lookup(padron, byName: true),
+                                child: const UiText(clientNameLookupLabel),
                               ),
                             ),
                           for (final line in _lines) _lineFields(context, line),
