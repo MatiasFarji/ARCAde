@@ -137,6 +137,10 @@ void main() {
     const remoteLanguage = 'en';
     const added = '20100000025';
     var addedVerifier = '';
+    Map<String, dynamic>? whatsappBackup;
+    const whatsappKey = 'arcade.whatsapp.';
+    const whatsappAddress = 'fixture-device';
+    const whatsappCredentials = 'fixture-credentials';
     var verifier = await ProfilePassword.create('');
     final onlineClient = MockClient((request) async {
       http.Response response(Object body) => http.Response(
@@ -147,8 +151,26 @@ void main() {
       if (request.url.host == 'oauth2.googleapis.com') {
         return response({'access_token': 'fixture', 'expires_in': 3600});
       }
-      expect(request.method, 'GET');
       final id = request.url.pathSegments.last;
+      if (request.url.path.startsWith('/upload/') &&
+          request.body.contains('whatsapp.json')) {
+        if (request.method == 'PATCH') {
+          expect(id, 'whatsapp');
+          expect(request.headers['if-match'], 'fixture-etag');
+        }
+        whatsappBackup = jsonDecode(
+          request.body.split('\r\n\r\n').last.split('\r\n').first,
+        ) as Map<String, dynamic>;
+        return response({'id': 'whatsapp'});
+      }
+      expect(request.method, 'GET');
+      if (id == 'whatsapp') {
+        return http.Response(
+          jsonEncode(whatsappBackup),
+          200,
+          headers: {'etag': 'fixture-etag'},
+        );
+      }
       if (id == 'about')
         return response({
           'user': {'permissionId': owner, 'displayName': 'Cuenta local'},
@@ -161,6 +183,22 @@ void main() {
         });
       }
       final query = request.url.queryParameters['q'] ?? '';
+      if (query.contains('whatsapp_pairing')) {
+        expect(query, contains("'drive-folder' in parents"));
+        expect(request.url.queryParameters['spaces'], 'appDataFolder');
+        return response({
+          'files': [
+            if (whatsappBackup != null)
+              {
+                'id': 'whatsapp',
+                'mimeType': 'application/json',
+                'trashed': false,
+                'parents': ['drive-folder'],
+                'capabilities': {'canEdit': true},
+              },
+          ],
+        });
+      }
       if (query.contains('arcade_configuration')) {
         return response({
           'files': [
@@ -201,7 +239,28 @@ void main() {
     );
     expect((await online.restore()).status, ConnectionStatus.linked);
     await online.loadDefaultProfile();
+    final pairingKey = '$whatsappKey$account.$cuit';
+    await storage.write(
+      key: pairingKey,
+      value: jsonEncode({
+        'version': 1,
+        'address': whatsappAddress,
+        'credentials': whatsappCredentials,
+      }),
+    );
     await online.switchProfile(cuit, '');
+    expect(whatsappBackup?['credentials'], whatsappCredentials);
+    await storage.delete(key: pairingKey);
+    await online.switchProfile(cuit, '');
+    expect(await online.pairedWhatsAppAddress(), whatsappAddress);
+    final stalePairing = (await storage.read(key: pairingKey))!;
+    await online.clearLocalWhatsAppPairing();
+    expect(whatsappBackup, {'version': 1, 'unlinked': true});
+    await storage.write(key: pairingKey, value: stalePairing);
+    await online.switchProfile(cuit, '');
+    expect(await online.pairedWhatsAppAddress(), isNull);
+    await online.saveWhatsAppPairing(whatsappAddress, whatsappCredentials);
+    expect(whatsappBackup?['credentials'], whatsappCredentials);
     expect(await online.loadLanguage('es'), 'en');
     await online.syncSharedSettings();
     expect(online.useBillingStatistics, isTrue);
@@ -300,7 +359,6 @@ void main() {
     expect(ascii.decode(pdf.take(5).toList()), '%PDF-');
   });
 }
-
 
 final class _UnreadableSecureStorage extends FlutterSecureStorage {
   const _UnreadableSecureStorage();

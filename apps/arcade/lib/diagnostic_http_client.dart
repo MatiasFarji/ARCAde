@@ -11,6 +11,10 @@ final class CertificateDownloadRequest extends http.Request {
   CertificateDownloadRequest(super.method, super.url);
 }
 
+final class WhatsAppBackupRequest extends http.Request {
+  WhatsAppBackupRequest(super.method, super.url);
+}
+
 final class DiagnosticHttpClient extends http.BaseClient {
   DiagnosticHttpClient(this._client, this._diagnostics);
 
@@ -55,7 +59,13 @@ final class DiagnosticHttpClient extends http.BaseClient {
           id,
           operation,
           timer,
-          omitBody: request is CertificateDownloadRequest,
+          omittedBody: switch (request) {
+            CertificateDownloadRequest() =>
+              '[Contenido del respaldo ARCA omitido]',
+            WhatsAppBackupRequest() =>
+              '[Contenido del respaldo de WhatsApp omitido]',
+            _ => null,
+          },
         ),
         response.statusCode,
         contentLength: response.contentLength,
@@ -83,7 +93,7 @@ final class DiagnosticHttpClient extends http.BaseClient {
     int id,
     String operation,
     Stopwatch timer, {
-    required bool omitBody,
+    required String? omittedBody,
   }) {
     var bytes = 0;
     var failed = false;
@@ -104,13 +114,13 @@ final class DiagnosticHttpClient extends http.BaseClient {
       ).hasMatch(contentType);
       String rendered;
       try {
-        rendered = omitBody
-            ? '[Contenido del respaldo ARCA omitido]'
-            : data.isEmpty
-            ? ''
-            : isText
-            ? (Encoding.getByName(encoding) ?? utf8).decode(data)
-            : 'Base64\n${base64Encode(data)}';
+        rendered =
+            omittedBody ??
+            (data.isEmpty
+                ? ''
+                : isText
+                ? (Encoding.getByName(encoding) ?? utf8).decode(data)
+                : 'Base64\n${base64Encode(data)}');
       } on FormatException {
         rendered = 'Base64\n${base64Encode(data)}';
       }
@@ -125,7 +135,7 @@ final class DiagnosticHttpClient extends http.BaseClient {
       StreamTransformer<List<int>, List<int>>.fromHandlers(
         handleData: (chunk, sink) {
           bytes += chunk.length;
-          if (_diagnostics.enabled && !omitBody) body.add(chunk);
+          if (_diagnostics.enabled && omittedBody == null) body.add(chunk);
           sink.add(chunk);
         },
         handleError: (error, stack, sink) {

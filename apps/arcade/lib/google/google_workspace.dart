@@ -858,7 +858,7 @@ final class GoogleWorkspace
           _active = profile;
           _local = cached.local;
           _localScope = cached.scope;
-          await _restoreWhatsAppAddress();
+          await _restoreWhatsAppAddress(drive, profile.folder);
           _attachDrive(drive, profile.folder);
           _reopeningProfile = true;
           trace?.call('ARCAde: perfil reabierto desde este dispositivo.');
@@ -960,7 +960,7 @@ final class GoogleWorkspace
         _localScope =
             '${p.basename((await _accountRoot(session.ownerId)).path)}.$cuit';
         _active = profile;
-        await _restoreWhatsAppAddress();
+        await _restoreWhatsAppAddress(drive, profile.folder);
         _openedProfiles[profile] = (local: local, scope: _localScope!);
         _emptyProfilePasswords[profile] = Future.value(password.isEmpty);
         _profiles = available;
@@ -1162,7 +1162,15 @@ final class GoogleWorkspace
   ) async {
     final raw = await _secure.read(key: key);
     if (raw == null) return null;
-    if (jsonDecode(raw)
+    return _decodeWhatsAppPairing(raw);
+  }
+
+  static ({String address, String credentials})? _decodeWhatsAppPairing(
+    String raw,
+  ) {
+    final decoded = jsonDecode(raw);
+    if (decoded case {'version': 1, 'unlinked': true}) return null;
+    if (decoded
         case {
           'version': 1,
           'address': final String address,
@@ -1176,13 +1184,44 @@ final class GoogleWorkspace
     );
   }
 
-  Future<void> _restoreWhatsAppAddress() async {
+  Future<void> _restoreWhatsAppAddress(GoogleDrive drive, String folder) async {
+    final key = _whatsappStorageKey;
+    if (key == null) return;
+    bool isCurrent() => _whatsappStorageKey == key && _active?.folder == folder;
     try {
-      await pairedWhatsAppAddress();
+      final remote = await drive.readWhatsAppBackup(folder);
+      if (!isCurrent()) return;
+      if (remote == null) {
+        final local = await _secure.read(key: key);
+        if (!isCurrent() || local == null) return;
+        final pairing = _decodeWhatsAppPairing(local);
+        if (pairing == null) return;
+        _whatsappAddress = pairing.address;
+        await drive.writeWhatsAppBackup(folder, local);
+        trace?.call('WhatsApp: autorización local respaldada en Drive.');
+        return;
+      }
+      final pairing = _decodeWhatsAppPairing(remote.content);
+      if (pairing == null) {
+        await _secure.delete(key: key);
+      } else {
+        await _secure.write(key: key, value: remote.content);
+      }
+      if (isCurrent()) _whatsappAddress = pairing?.address;
     } on Object catch (error) {
       trace?.call(
-        'WhatsApp: no se pudo leer la autorización (${error.runtimeType}).',
+        'WhatsApp: no se pudo sincronizar la autorización con Drive '
+        '(${error.runtimeType}).',
       );
+      if (!isCurrent()) return;
+      try {
+        await pairedWhatsAppAddress();
+      } on Object catch (error) {
+        trace?.call(
+          'WhatsApp: no se pudo leer la autorización local '
+          '(${error.runtimeType}).',
+        );
+      }
     }
   }
 
@@ -1195,67 +1234,99 @@ final class GoogleWorkspace
     return _whatsappAddress = record?.address;
   }
 
+  Future<(GoogleDrive, String)> _whatsAppDriveAccess(String key) async {
+    final folder = _active?.folder;
+    final connection = await _driveForRead();
+    final access = _certificateAccess;
+    if (connection.status != ConnectionStatus.linked ||
+        access == null ||
+        access.$2 != folder ||
+        _whatsappStorageKey != key) {
+      throw const WorkspaceFailure(
+        'Conectate a Drive y abrí el perfil para actualizar WhatsApp.',
+      );
+    }
+    return access;
+  }
+
   @override
   Future<void> saveWhatsAppPairing(String address, String credentials) async {
     final key = _whatsappStorageKey;
-    if (key == null || _connection.status != ConnectionStatus.linked) {
-      throw const WorkspaceFailure('Abrí el perfil antes de guardar WhatsApp.');
+    if (key == null) {
+      throw const WorkspaceFailure('Abrí el perfil para actualizar WhatsApp.');
     }
-    if (await _secure.read(key: key) != null) {
+    final (drive, folder) = await _whatsAppDriveAccess(key);
+    final raw = jsonEncode({
+      'version': 1,
+      'address': address,
+      'credentials': credentials,
+    });
+    final remote = await drive.readWhatsAppBackup(folder);
+    final current = remote == null
+        ? await _readWhatsAppPairing(key)
+        : _decodeWhatsAppPairing(remote.content);
+    if (current != null &&
+        current != (address: address, credentials: credentials)) {
       throw const WorkspaceFailure(
         'Desvinculá el dispositivo anterior antes de volver a vincular.',
       );
     }
-    await _secure.write(
-      key: key,
-      value: jsonEncode({
-        'version': 1,
-        'address': address,
-        'credentials': credentials,
-      }),
+    await drive.writeWhatsAppBackup(
+      folder,
+      raw,
+      id: remote?.id,
+      etag: remote?.etag,
     );
-    if (_whatsappStorageKey == key) _whatsappAddress = address;
-  }
-
-  @override
-  Future<void> unlinkWhatsApp() async {
-    final key = _whatsappStorageKey;
-    if (key == null || _connection.status != ConnectionStatus.linked) {
-      throw const WorkspaceFailure(
-        'Abrí el perfil antes de desvincular WhatsApp.',
-      );
-    }
-    final raw = await _secure.read(key: key);
-    if (raw == null) return;
-    final record = jsonDecode(raw);
-    if (record is! Map<String, dynamic> || record['credentials'] is! String) {
-      throw const WorkspaceFailure(
-        'La vinculación guardada de WhatsApp no es válida.',
-      );
-    }
-    await unlinkWhatsAppDevice(
-      record['credentials'] as String,
-      trace: (message) => trace?.call('WhatsApp: $message'),
-    );
-    if (await _secure.read(key: key) == raw) {
-      await _secure.delete(key: key);
-      if (_whatsappStorageKey == key) _whatsappAddress = null;
-      trace?.call('WhatsApp: autorización local eliminada.');
+    await _secure.write(key: key, value: raw);
+    if (_whatsappStorageKey == key && _active?.folder == folder) {
+      _whatsappAddress = address;
     }
   }
 
   @override
-  Future<void> clearLocalWhatsAppPairing() async {
+  Future<void> unlinkWhatsApp() => _removeWhatsAppPairing(revoke: true);
+
+  @override
+  Future<void> clearLocalWhatsAppPairing() =>
+      _removeWhatsAppPairing(revoke: false);
+
+  Future<void> _removeWhatsAppPairing({required bool revoke}) async {
     final key = _whatsappStorageKey;
     if (key == null) {
-      throw const WorkspaceFailure('Abrí el perfil antes de limpiar WhatsApp.');
+      throw const WorkspaceFailure('Abrí el perfil para actualizar WhatsApp.');
     }
+    final (drive, folder) = await _whatsAppDriveAccess(key);
+    final remote = await drive.readWhatsAppBackup(folder);
+    if (revoke) {
+      final local = await _readWhatsAppPairing(key);
+      final pairing = remote == null
+          ? local
+          : _decodeWhatsAppPairing(remote.content);
+      if (local != null && pairing != null && pairing != local) {
+        throw const WorkspaceFailure(
+          'Otro dispositivo cambió la vinculación de WhatsApp. Volvé a abrir el perfil.',
+          httpStatus: 412,
+        );
+      }
+      if (pairing != null) {
+        await unlinkWhatsAppDevice(
+          pairing.credentials,
+          trace: (message) => trace?.call('WhatsApp: $message'),
+        );
+      }
+    }
+    // Keep a marker so an older device cannot restore its cached session to Drive.
+    await drive.writeWhatsAppBackup(
+      folder,
+      jsonEncode({'version': 1, 'unlinked': true}),
+      id: remote?.id,
+      etag: remote?.etag,
+    );
     await _secure.delete(key: key);
-    if (await _secure.read(key: key) != null) {
-      throw const WorkspaceFailure('No se pudo borrar la vinculación local.');
+    if (_whatsappStorageKey == key && _active?.folder == folder) {
+      _whatsappAddress = null;
     }
-    if (_whatsappStorageKey == key) _whatsappAddress = null;
-    trace?.call('WhatsApp: autorización local eliminada por diagnóstico.');
+    trace?.call('WhatsApp: autorización eliminada del dispositivo y de Drive.');
   }
 
   @override

@@ -29,7 +29,8 @@ const _translations = <String, Map<String, String>>{
         'Could not load the invoice for the preview.',
     'Usá nombres XML válidos y distintos para las etiquetas.':
         'Use valid, unique XML tag names.',
-    'Usá nombres distintos para cada campo.': 'Use unique names for each field.',
+    'Usá nombres distintos para cada campo.':
+        'Use unique names for each field.',
     'Género (opcional)': 'Gender (optional)',
     'Género': 'Gender',
     'Masculino': 'Masculine',
@@ -41,14 +42,17 @@ const _translations = <String, Map<String, String>>{
     'Zona horaria': 'Time zone',
     'Ingresá una zona horaria IANA válida.': 'Enter a valid IANA time zone.',
     'Ayuda de plantillas': 'Template help',
-    'Podés usar variables y funciones en el asunto y el mensaje.': 'You can use variables and functions in the subject and message.',
-    'Podés usar variables y funciones en el mensaje.': 'You can use variables and functions in the message.',
+    'Podés usar variables y funciones en el asunto y el mensaje.':
+        'You can use variables and functions in the subject and message.',
+    'Podés usar variables y funciones en el mensaje.':
+        'You can use variables and functions in the message.',
     'Nombre y apellido del cliente. También se aceptan {{first_name}} y {{last_name}}.': 'The client’s first and last names. {{first_name}} and {{last_name}} are also supported.',
     'Titulación del cliente, por ejemplo Dra. Si está vacía, se inserta texto vacío.': 'The client’s title, such as Dr. If blank, this inserts an empty string.',
     'Buenos días de 06:00 a 11:59, buenas tardes de 12:00 a 19:59 y buenas noches el resto del día. Usa la zona horaria del cliente o la hora argentina si está vacía.': 'Inserts a Spanish greeting. Morning runs from 06:00 to 11:59, afternoon from 12:00 to 19:59, and night covers the remaining hours. It uses the client’s time zone or Argentina time if blank.',
     'Convierte el texto a mayúsculas.': 'Converts the text to uppercase.',
     'Convierte el texto a minúsculas.': 'Converts the text to lowercase.',
-    'Pone en mayúscula la inicial de cada palabra y en minúscula el resto.': 'Capitalizes the first letter of each word and lowercases the rest.',
+    'Pone en mayúscula la inicial de cada palabra y en minúscula el resto.':
+        'Capitalizes the first letter of each word and lowercases the rest.',
     'Adapta tratamientos y palabras frecuentes al género indicado. Si falta el género y escribiste una sola variante, conserva el texto.': 'Adapts common Spanish words and titles to the selected gender. When gender is unspecified, a single variant stays as entered.',
     'Podés anidar funciones y variables. Se evalúan de adentro hacia afuera.': 'You can nest functions and variables. They are evaluated from the inside out.',
     'Nombres (opcional)': 'First names (optional)',
@@ -61,8 +65,7 @@ const _translations = <String, Map<String, String>>{
         r'Check the parentheses. Use the syntax $(function(text)).',
     'Corregí los paréntesis de la plantilla antes de enviarla.':
         'Fix the template parentheses before sending.',
-    'Quita los espacios al principio y al final. Podés agrupar una titulación opcional con el apellido.':
-        'Removes leading and trailing spaces. You can group an optional title with the last name.',
+    'Quita los espacios al principio y al final. Podés agrupar una titulación opcional con el apellido.': 'Removes leading and trailing spaces. You can group an optional title with the last name.',
     'Género del ejemplo': 'Example gender',
     'Usá una barra vertical para separar las variantes masculina y femenina. Si falta el género, se usa la primera.': 'Use a vertical bar to separate the masculine and feminine variants. When gender is unspecified, the first variant is used.',
     'Tipo de persona': 'Person type',
@@ -71,27 +74,37 @@ const _translations = <String, Map<String, String>>{
     'Sin consultar': 'Not looked up',
     'Razón social': 'Legal name',
     'Inserta la razón social completa de una persona jurídica. Para el resto queda vacía.': 'Inserts the full legal name for a legal entity. Otherwise it inserts an empty string.',
-    r'Separá la condición y las dos alternativas con barras verticales. Usá $FISICA, $JURIDICA o $DESCONOCIDA. Si la condición se cumple, se usa la primera alternativa.':
-        r'Separate the condition and both alternatives with vertical bars. Use $FISICA, $JURIDICA, or $DESCONOCIDA. A matching condition uses the first alternative.',
-    'Revisá la sintaxis de las funciones y sus paréntesis.': 'Check function syntax and parentheses.',
-    'Corregí la sintaxis de la plantilla antes de enviarla.': 'Fix the template syntax before sending.',
-    'Variables · Insertan datos del cliente. Se escriben entre {{ }}.': 'Variables · Insert customer data and are written inside {{ }}.',
-    r'Constantes · Son condiciones de verdadero o falso. Empiezan con $.': r'Constants · True or false conditions. They start with $.',
+    r'Separá la condición y las dos alternativas con barras verticales. Usá $FISICA, $JURIDICA o $DESCONOCIDA. Si la condición se cumple, se usa la primera alternativa.': r'Separate the condition and both alternatives with vertical bars. Use $FISICA, $JURIDICA, or $DESCONOCIDA. A matching condition uses the first alternative.',
+    'Revisá la sintaxis de las funciones y sus paréntesis.':
+        'Check function syntax and parentheses.',
+    'Corregí la sintaxis de la plantilla antes de enviarla.':
+        'Fix the template syntax before sending.',
+    'Variables · Insertan datos del cliente. Se escriben entre {{ }}.':
+        'Variables · Insert customer data and are written inside {{ }}.',
+    r'Constantes · Son condiciones de verdadero o falso. Empiezan con $.':
+        r'Constants · True or false conditions. They start with $.',
     r'Funciones · Transforman o eligen texto. Se escriben como $(funcion(texto)) y se pueden anidar.': r'Functions · Transform or select text. Write them as $(function(text)). They can be nested.',
     'Ejemplo': 'Example',
-    'Resultado para Ana María García López': 'Result for Ana María García López',
+    'Resultado para Ana María García López':
+        'Result for Ana María García López',
     'Variables': 'Variables',
     'Constantes': 'Constants',
     'Funciones': 'Functions',
     'Nombres del cliente.': 'Customer’s first names.',
     'Apellidos del cliente.': 'Customer’s last names.',
-    'Razón social completa de una persona jurídica.': 'Full legal name for a legal entity.',
-    'Título del cliente, como Dra. Puede quedar vacío.': 'Customer title, such as Dr. It can be blank.',
+    'Razón social completa de una persona jurídica.':
+        'Full legal name for a legal entity.',
+    'Título del cliente, como Dra. Puede quedar vacío.':
+        'Customer title, such as Dr. It can be blank.',
     'Saludo según la hora local del cliente. Usa la hora argentina si no hay zona horaria.': 'Greeting based on the customer’s local time, or Argentina time when no zone is set.',
-    'El padrón identifica al cliente como persona física.': 'The registry identifies the customer as an individual.',
-    'El padrón identifica al cliente como persona jurídica.': 'The registry identifies the customer as a legal entity.',
-    'La ficha todavía no tiene un tipo informado por el padrón.': 'The registry has not provided a person type yet.',
-    'Quita los espacios al principio y al final.': 'Removes leading and trailing spaces.',
+    'El padrón identifica al cliente como persona física.':
+        'The registry identifies the customer as an individual.',
+    'El padrón identifica al cliente como persona jurídica.':
+        'The registry identifies the customer as a legal entity.',
+    'La ficha todavía no tiene un tipo informado por el padrón.':
+        'The registry has not provided a person type yet.',
+    'Quita los espacios al principio y al final.':
+        'Removes leading and trailing spaces.',
     'Adapta tratamientos frecuentes al género. Podés escribir dos variantes separadas por |. Si el género está vacío, se usa la primera variante o se conserva el texto cuando hay una sola.': 'Adapts common forms of address to the customer’s gender. Separate two variants with |. If gender is blank, it uses the first variant or keeps the text when there is only one.',
     'Elige la primera alternativa si la condición es verdadera. Si es falsa, elige la segunda.': 'Chooses the first alternative when the condition is true and the second when false.',
     r'Constantes · Insertan texto o representan una condición. Empiezan con $.':
@@ -194,15 +207,24 @@ const _translations = <String, Map<String, String>>{
     'Configurar WhatsApp': 'Set up WhatsApp',
     'Desvincular WhatsApp': 'Unlink WhatsApp',
     'WhatsApp vinculado': 'WhatsApp linked',
-    'Se borró la vinculación local. Si el dispositivo sigue apareciendo en WhatsApp, quitalo desde Dispositivos vinculados.':
-        'The local pairing was cleared. If the device still appears in WhatsApp, remove it from Linked devices.',
+    'Se borró la autorización del dispositivo y de Drive. Si el dispositivo sigue apareciendo en WhatsApp, quitalo desde Dispositivos vinculados.': 'The authorization was removed from this device and Drive. If the device still appears in WhatsApp, remove it from Linked devices.',
     'WhatsApp desvinculado.': 'WhatsApp unlinked.',
     'No se pudo desvincular WhatsApp.': 'Could not unlink WhatsApp.',
     'No se pudo leer la vinculación guardada de WhatsApp.':
         'Could not read the saved WhatsApp authorization.',
-    'Forzar desvinculación local': 'Force local unlink',
-    'Borrar autorización local': 'Clear local authorization',
-    'Se borrará la autorización guardada en ARCAde. Si el dispositivo sigue apareciendo en WhatsApp, quitalo desde Dispositivos vinculados.': 'The authorization saved in ARCAde will be cleared. If the device still appears in WhatsApp, remove it from Linked devices.',
+    'Forzar desvinculación de WhatsApp': 'Force unlink WhatsApp',
+    'Borrar autorización': 'Clear authorization',
+    'Se borrará la autorización del dispositivo y de Drive. Si el dispositivo sigue apareciendo en WhatsApp, quitalo desde Dispositivos vinculados.': 'The authorization will be removed from this device and Drive. If the device still appears in WhatsApp, remove it from Linked devices.',
+    'Ver capturas de la vinculación': 'View linking screenshots',
+    'Paso anterior': 'Previous step',
+    'Paso siguiente': 'Next step',
+    'En WhatsApp, abrí el menú y tocá Dispositivos vinculados.':
+        'In WhatsApp, open the menu and tap Linked devices.',
+    'En WhatsApp, abrí el menú y tocá Dispositivos vinculados. Tocá Vincular un dispositivo y escaneá el QR.': 'In WhatsApp, open the menu and tap Linked devices. Tap Link a device and scan the QR code.',
+    'Tocá Vincular un dispositivo y elegí Vincular con el número de teléfono.':
+        'Tap Link a device and choose Link with phone number.',
+    'Ingresá el código que muestra ARCAde.':
+        'Enter the code displayed by ARCAde.',
     'Configurar Gmail': 'Set up Gmail',
     'Correo Gmail remitente': 'Gmail sender address',
     'Ingresá un correo Gmail válido.': 'Enter a valid Gmail address.',

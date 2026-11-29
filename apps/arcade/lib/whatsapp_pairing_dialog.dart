@@ -56,12 +56,14 @@ class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
       );
       if (!mounted || !identical(_attempt, attempt)) return;
       setState(() => _saving = true);
-      widget.trace?.call('Vinculación: guardando autorización local.');
+      widget.trace?.call(
+        'Vinculación: guardando autorización en Drive y en este dispositivo.',
+      );
       await widget.workspace.saveWhatsAppPairing(
         result.address,
         result.credentials,
       );
-      widget.trace?.call('Vinculación: autorización local guardada.');
+      widget.trace?.call('Vinculación: autorización guardada.');
       if (mounted) Navigator.pop(context, true);
     } on FormatException catch (error) {
       if (mounted && identical(_attempt, attempt)) {
@@ -83,9 +85,7 @@ class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
       }
     } finally {
       if (_saving && _error != null) {
-        widget.trace?.call(
-          'Vinculación: no se pudo guardar la autorización local.',
-        );
+        widget.trace?.call('Vinculación: no se pudo guardar la autorización.');
       }
       if (mounted && identical(_attempt, attempt)) {
         setState(() {
@@ -154,19 +154,9 @@ class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
                   hintText: '+549…',
                 ),
               ),
-              const SizedBox(height: 12),
-              const UiText(
-                'En WhatsApp, abrí Dispositivos vinculados y tocá Vincular un dispositivo. '
-                'Elegí Vincular con el número de teléfono abajo de todo e ingresá el código.',
-              ),
-              if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
-                const _AndroidPairingGuide(),
-            ] else ...[
-              const SizedBox(height: 12),
-              const UiText(
-                'En WhatsApp, abrí Dispositivos vinculados y escaneá el QR.',
-              ),
             ],
+            const SizedBox(height: 12),
+            _PairingGuide(key: ValueKey(_byPhone), byPhone: _byPhone),
             if (_challenge case final challenge?) ...[
               const SizedBox(height: 16),
               if (_byPhone)
@@ -220,35 +210,72 @@ class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
   );
 }
 
-class _AndroidPairingGuide extends StatelessWidget {
-  const _AndroidPairingGuide();
+class _PairingGuide extends StatefulWidget {
+  const _PairingGuide({super.key, required this.byPhone});
+
+  final bool byPhone;
 
   @override
-  Widget build(BuildContext context) => ExpansionTile(
-    tilePadding: EdgeInsets.zero,
-    title: const UiText('Ver capturas de la vinculación'),
-    children: [
-      for (final (asset, label) in const [
-        ('link-by-phone.png', 'Tocá Vincular con el número de teléfono.'),
+  State<_PairingGuide> createState() => _PairingGuideState();
+}
+
+class _PairingGuideState extends State<_PairingGuide> {
+  int _index = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final steps = [
+      (
+        'open-linked-devices.png',
+        widget.byPhone
+            ? 'En WhatsApp, abrí el menú y tocá Dispositivos vinculados.'
+            : 'En WhatsApp, abrí el menú y tocá Dispositivos vinculados. Tocá Vincular un dispositivo y escaneá el QR.',
+      ),
+      if (widget.byPhone) ...const [
+        (
+          'link-by-phone.png',
+          'Tocá Vincular un dispositivo y elegí Vincular con el número de teléfono.',
+        ),
         ('enter-link-code.jpeg', 'Ingresá el código que muestra ARCAde.'),
-      ])
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Column(
+      ],
+    ];
+    final (asset, label) = steps[_index];
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      title: const UiText('Ver capturas de la vinculación'),
+      children: [
+        if (steps.length > 1)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              UiText(label),
-              const SizedBox(height: 6),
-              Image.asset(
-                'assets/whatsapp/$asset',
-                width: 255,
-                fit: BoxFit.contain,
-                semanticLabel: uiWords(context, label),
+              IconButton(
+                tooltip: uiWords(context, 'Paso anterior'),
+                onPressed: _index == 0 ? null : () => setState(() => _index--),
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Text('${_index + 1} / ${steps.length}'),
+              IconButton(
+                tooltip: uiWords(context, 'Paso siguiente'),
+                onPressed: _index == steps.length - 1
+                    ? null
+                    : () => setState(() => _index++),
+                icon: const Icon(Icons.chevron_right),
               ),
             ],
           ),
+        UiText(label),
+        const SizedBox(height: 6),
+        Image.asset(
+          'assets/whatsapp/$asset',
+          width: 255,
+          height: 300,
+          fit: BoxFit.contain,
+          excludeFromSemantics: true,
         ),
-    ],
-  );
+        const SizedBox(height: 12),
+      ],
+    );
+  }
 }
 
 class _QrPainter extends CustomPainter {

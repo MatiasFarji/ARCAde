@@ -48,6 +48,47 @@ final class GoogleDrive {
     );
   }
 
+  static const _whatsAppRole = 'whatsapp_pairing';
+
+  Future<({String id, String? etag, String content})?> readWhatsAppBackup(
+    String folder,
+  ) async {
+    final entry = await _certificateEntry(folder, _whatsAppRole);
+    if (entry == null) return null;
+    _requireFile(entry, 'application/json', parent: folder);
+    final id = entry['id'] as String;
+    final response = await _response(
+      'GET',
+      Uri.https('www.googleapis.com', '/drive/v3/files/$id', {'alt': 'media'}),
+      whatsAppBackup: true,
+    );
+    return (
+      id: id,
+      etag: response.headers['etag'],
+      content: utf8.decode(response.bodyBytes),
+    );
+  }
+
+  Future<void> writeWhatsAppBackup(
+    String folder,
+    String content, {
+    String? id,
+    String? etag,
+  }) => _uploadText(
+    {
+      'name': 'whatsapp.json',
+      'mimeType': 'application/json',
+      if (id == null) ...{
+        'parents': [folder],
+        'appProperties': {'arcade_role': _whatsAppRole},
+      },
+    },
+    content,
+    fileId: id,
+    ifMatch: etag,
+    whatsAppBackup: true,
+  );
+
   Future<Uri> backupArcaCertificate(
     String rootFolder,
     String fingerprint,
@@ -436,6 +477,7 @@ final class GoogleDrive {
     bool verifyConflict = false,
     String? fileId,
     String? ifMatch,
+    bool whatsAppBackup = false,
   }) async {
     final boundary = 'arcade_${const Uuid().v4()}';
     final response = await _response(
@@ -448,6 +490,7 @@ final class GoogleDrive {
       contentType: 'multipart/related; boundary=$boundary',
       acceptConflict: verifyConflict,
       ifMatch: ifMatch,
+      whatsAppBackup: whatsAppBackup,
       body:
           '--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'
           '${jsonEncode(metadata)}\r\n--$boundary\r\nContent-Type: ${metadata['mimeType']}; charset=UTF-8\r\n\r\n'
@@ -514,10 +557,13 @@ final class GoogleDrive {
     bool acceptConflict = false,
     String? ifMatch,
     bool certificateDownload = false,
+    bool whatsAppBackup = false,
   }) async {
     final request =
         (certificateDownload
               ? CertificateDownloadRequest(method, url)
+              : whatsAppBackup
+              ? WhatsAppBackupRequest(method, url)
               : http.Request(method, url))
           ..followRedirects = false;
     request.headers['Authorization'] = 'Bearer $_token';
@@ -539,6 +585,12 @@ final class GoogleDrive {
       throw WorkspaceFailure(
         'Google no permite acceder a los datos de ARCAde. Revisá los permisos y la papelera antes de reconectar.',
         httpStatus: response.statusCode,
+      );
+    }
+    if (whatsAppBackup && response.statusCode == 412) {
+      throw const WorkspaceFailure(
+        'Otro dispositivo cambió la vinculación de WhatsApp. Volvé a abrir el perfil.',
+        httpStatus: 412,
       );
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {

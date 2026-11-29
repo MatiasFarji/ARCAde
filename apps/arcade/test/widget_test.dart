@@ -97,7 +97,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Configuración').last);
     await tester.pumpAndSettle();
-    final force = find.text('Forzar desvinculación local');
+    final force = find.text('Forzar desvinculación de WhatsApp');
     final unlink = find.text('Desvincular WhatsApp');
     final configure = find.text('Configurar WhatsApp');
     expect(force, findsNothing);
@@ -115,7 +115,7 @@ void main() {
     await tester.ensureVisible(force);
     await tester.tap(force);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Borrar autorización local'));
+    await tester.tap(find.text('Borrar autorización'));
     await tester.pumpAndSettle();
     expect(workspace.address, isNull);
     expect(unlink, findsNothing);
@@ -140,13 +140,15 @@ void main() {
     expect(unlink, findsNothing);
     expect(find.text('Configurar WhatsApp'), findsOneWidget);
     expect(
-      find.textContaining('Se borró la vinculación local.'),
+      find.textContaining(
+        'Se borró la autorización del dispositivo y de Drive.',
+      ),
       findsOneWidget,
     );
   });
 
   testWidgets(
-    'Android defaults to telephone pairing and bundles both guide screenshots',
+    'Android defaults to phone pairing and shows one screenshot per step',
     (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -159,8 +161,34 @@ void main() {
       expect(find.text('Tu número de WhatsApp'), findsOneWidget);
       await tester.tap(find.text('Ver capturas de la vinculación'));
       await tester.pumpAndSettle();
-      expect(find.byType(Image), findsNWidgets(2));
-      for (final asset in ['link-by-phone.png', 'enter-link-code.jpeg']) {
+      expect(find.byType(Image), findsOneWidget);
+      expect(find.text('1 / 3'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.chevron_right));
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 3'), findsOneWidget);
+      expect(find.byType(Image), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.chevron_right));
+      await tester.pumpAndSettle();
+      expect(find.text('3 / 3'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.chevron_left));
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 3'), findsOneWidget);
+      await tester.tap(find.text('QR'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ver capturas de la vinculación'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Image), findsOneWidget);
+      expect(find.byIcon(Icons.chevron_right), findsNothing);
+      final screenshot = tester.widget<Image>(find.byType(Image));
+      expect(
+        (screenshot.image as AssetImage).assetName,
+        'assets/whatsapp/open-linked-devices.png',
+      );
+      for (final asset in [
+        'open-linked-devices.png',
+        'link-by-phone.png',
+        'enter-link-code.jpeg',
+      ]) {
         expect(
           (await rootBundle.load('assets/whatsapp/$asset')).lengthInBytes,
           greaterThan(0),

@@ -6,9 +6,11 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
-  test(
-    'certificate downloads keep response bytes out of diagnostics',
-    () async {
+  for (final (backup, request) in [
+    ('certificate', CertificateDownloadRequest.new),
+    ('WhatsApp', WhatsAppBackupRequest.new),
+  ]) {
+    test('$backup downloads keep response bytes out of diagnostics', () async {
       final diagnostics = Diagnostics()..enable();
       final client = DiagnosticHttpClient(
         MockClient(
@@ -22,7 +24,7 @@ void main() {
       );
       addTearDown(client.close);
       final response = await client.send(
-        CertificateDownloadRequest(
+        request(
           'GET',
           Uri.https('www.googleapis.com', '/drive/v3/files/fixture', {
             'alt': 'media',
@@ -32,8 +34,8 @@ void main() {
       expect(await response.stream.bytesToString(), 'fixture-passphrase');
       expect(diagnostics.text, contains('lectura finalizada, 18 bytes'));
       expect(diagnostics.text, isNot(contains('fixture-passphrase')));
-    },
-  );
+    });
+  }
 
   test(
     'setup estimates progress from ARCA responses with diagnostics off',

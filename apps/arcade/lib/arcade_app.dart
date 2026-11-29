@@ -2228,9 +2228,9 @@ class _WorkspaceState extends State<_Workspace> {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const UiText('Forzar desvinculación local'),
+          title: const UiText('Forzar desvinculación de WhatsApp'),
           content: const UiText(
-            'Se borrará la autorización guardada en ARCAde. Si el dispositivo sigue apareciendo en WhatsApp, quitalo desde Dispositivos vinculados.',
+            'Se borrará la autorización del dispositivo y de Drive. Si el dispositivo sigue apareciendo en WhatsApp, quitalo desde Dispositivos vinculados.',
           ),
           actions: [
             TextButton(
@@ -2239,7 +2239,7 @@ class _WorkspaceState extends State<_Workspace> {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const UiText('Borrar autorización local'),
+              child: const UiText('Borrar autorización'),
             ),
           ],
         ),
@@ -2263,14 +2263,15 @@ class _WorkspaceState extends State<_Workspace> {
           _diagnostics.record(
             'WhatsApp: falló la baja remota (${error.runtimeType}).',
           );
-          if (!identical(_whatsappPairingWorkspace, pairing) ||
+          if (error is WorkspaceFailure && error.httpStatus == 412 ||
+              !identical(_whatsappPairingWorkspace, pairing) ||
               scope != (_profiles?.activeProfile, _connection.account)) {
             rethrow;
           }
           await pairing.clearLocalWhatsAppPairing();
           if (mounted) {
             _notice(
-              'Se borró la vinculación local. Si el dispositivo sigue apareciendo en WhatsApp, quitalo desde Dispositivos vinculados.',
+              'Se borró la autorización del dispositivo y de Drive. Si el dispositivo sigue apareciendo en WhatsApp, quitalo desde Dispositivos vinculados.',
             );
           }
           return;
@@ -5053,7 +5054,7 @@ class _Settings extends StatelessWidget {
                   TextButton.icon(
                     onPressed: unlink,
                     icon: const Icon(Icons.link_off),
-                    label: const UiText('Forzar desvinculación local'),
+                    label: const UiText('Forzar desvinculación de WhatsApp'),
                   ),
               ],
             ),
