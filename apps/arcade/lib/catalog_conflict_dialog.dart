@@ -76,6 +76,31 @@ class _CatalogConflictDialogState extends State<_CatalogConflictDialog> {
           ('Email', row[4]),
           ('Celular', row[5]),
           ('Grupo', widget.groupNames[row[6]] ?? row[6]),
+          if (row.length >= 13)
+            (
+              'Tipo de persona',
+              switch (row[12]) {
+                'individual' => 'Persona física',
+                'company' => 'Persona jurídica',
+                _ => '',
+              },
+            ),
+          if (row.length >= 12) ...[
+            ('Nombres', row[10]),
+            ('Apellidos', row[11]),
+          ],
+          if (row.length >= 10) ...[
+            (
+              'Género',
+              switch (row.elementAtOrNull(7)) {
+                'masculine' => 'Masculino',
+                'feminine' => 'Femenino',
+                _ => '',
+              },
+            ),
+            ('Titulación', row.elementAtOrNull(8) ?? ''),
+            ('Zona horaria', row.elementAtOrNull(9) ?? ''),
+          ],
         ];
       case 'products':
         if (row[2] == 'grupo') return [('Grupo', row[1])];
@@ -117,7 +142,16 @@ class _CatalogConflictDialogState extends State<_CatalogConflictDialog> {
   }
 
   List<int> get _columns => switch (_conflict.table) {
-    'clients' => [1, 3, 4, 5, 6],
+    'clients' => [
+      1,
+      3,
+      4,
+      5,
+      6,
+      if (_conflict.local.length >= 13) 12,
+      if (_conflict.local.length >= 12) ...[10, 11],
+      if (_conflict.local.length >= 10) ...[7, 8, 9],
+    ],
     'products' => [1, 2, 3, 4],
     _ => [1],
   };

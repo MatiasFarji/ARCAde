@@ -110,7 +110,7 @@ void main() {
       ).single;
       expect(initial.id, defaultWhatsAppTemplateId);
       expect(initial.subject, isEmpty);
-      expect(initial.body, contains('{{nombre}}'));
+      expect(initial.body, contains(r'$NOMBRE'));
       final edited = (
         id: initial.id,
         kind: initial.kind,
@@ -562,7 +562,7 @@ void main() {
     expect(draft.items.single.description, 'Producto');
     expect(await workspace.pendingCount(), 1);
     expect(await _schemaAt(root, 1), 1);
-    expect(await _schemaAt(root, 2), 5);
+    expect(await _schemaAt(root, 2), 6);
     expect((await CsvWorkspace(root).clients()).single.name, 'Cliente');
     expect(
       await Directory(p.join(root.path, 'snapshot_000000000003')).exists(),
@@ -615,7 +615,7 @@ void main() {
       final workspace = CsvWorkspace(root);
       await workspace.initialize();
       expect((await workspace.clients()).single.name, 'Cliente');
-      expect(await _schemaAt(root, 2), 5);
+      expect(await _schemaAt(root, 2), 6);
     });
   }
 
@@ -670,9 +670,68 @@ void main() {
       await clients.writeAsString(jsonEncode(records));
       await workspace.initialize();
       expect((await workspace.clients()).single.group, ['Salud']);
-      expect(await _schemaAt(root, 2), 5);
+      expect(await _schemaAt(root, 2), 6);
     },
   );
+
+  test('migrates v5 client JSON and preserves its Drive checksum', () async {
+    final root = await Directory.systemTemp.createTemp('arcade-migrate-v5-');
+    addTearDown(() => root.delete(recursive: true));
+    final legacy = await _legacySnapshot(root, 5);
+    const oldRecord =
+        '{"tax_id":"20100000017","name":"Cliente","email":"cliente@example.com"}';
+    for (final table in catalogTables) {
+      await File(p.join(legacy.path, '$table.csv')).delete();
+      await File(p.join(legacy.path, '$table.json'))
+          .writeAsString(table == 'clients' ? '[$oldRecord]' : '[]');
+    }
+    final workspace = CsvWorkspace(root);
+    final client = (await workspace.clients()).single;
+    expect(client.email, 'cliente@example.com');
+    expect(client.gender, isNull);
+    expect(client.title, isNull);
+    expect(client.timeZone, isNull);
+    expect(client.firstName, isNull);
+    expect(client.lastName, isNull);
+    expect(client.personType, isNull);
+    expect(await _schemaAt(root, 2), 6);
+    final migrated = File(
+      p.join(root.path, 'snapshot_000000000002', 'clients.json'),
+    );
+    expect(await migrated.readAsString(), '[$oldRecord]');
+
+    await workspace.updateClient(
+      Client(
+        id: client.id,
+        name: client.name,
+        taxId: client.taxId,
+        email: client.email,
+        gender: ClientGender.feminine,
+        title: 'Dra.',
+        timeZone: 'Europe/Madrid',
+        firstName: 'Ana María',
+        lastName: 'De la Cruz',
+        personType: ClientPersonType.individual,
+      ),
+    );
+    final updated = (await CsvWorkspace(root).clients()).single;
+    expect(updated.gender, ClientGender.feminine);
+    expect(updated.title, 'Dra.');
+    expect(updated.timeZone, 'Europe/Madrid');
+    expect(updated.firstName, 'Ana María');
+    expect(updated.lastName, 'De la Cruz');
+    expect(updated.personType, ClientPersonType.individual);
+    final changes = await root
+        .list()
+        .where((entity) => p.basename(entity.path) == 'snapshot_000000000003')
+        .single;
+    final saved = jsonDecode(
+      await File(p.join(changes.path, 'clients.json')).readAsString(),
+    ) as List;
+    expect(saved.single, containsPair('gender', 'feminine'));
+    expect(saved.single, containsPair('title', 'Dra.'));
+    expect(saved.single, containsPair('time_zone', 'Europe/Madrid'));
+  });
 
   test('rejects a legacy snapshot without overwriting it', () async {
     final root = await Directory.systemTemp.createTemp('arcade-csv-');
@@ -716,13 +775,13 @@ Future<Directory> _legacySnapshot(Directory root, int version) async {
   final headers = {
     'clients': version == 1
         ? ['id', 'name']
-        : tableHeaders['clients']!.take(version == 4 ? 7 : 4).toList(),
+        : tableHeaders['clients']!.take(version >= 4 ? 7 : 4).toList(),
     'products': version == 1
         ? ['id', 'name', 'unit_price_ars']
-        : tableHeaders['products']!.take(4).toList(),
+        : tableHeaders['products']!.take(version >= 5 ? 5 : 4).toList(),
     'templates': tableHeaders['templates']!.take(version == 1 ? 4 : 6).toList(),
     'invoices': tableHeaders['invoices']!
-        .take([7, 17, 18, 19][version - 1])
+        .take([7, 17, 18, 19, 19][version - 1])
         .toList(),
     'invoice_items': tableHeaders['invoice_items']!
         .take(version == 1 ? 6 : 8)

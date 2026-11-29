@@ -1,4 +1,4 @@
-const workspaceSchemaVersion = 5;
+const workspaceSchemaVersion = 6;
 
 const _templateHeaders = ['id', 'name', 'version', 'configuration'];
 const _invoiceHeaders = [
@@ -19,17 +19,23 @@ const _invoiceItemHeaders = [
   'subtotal',
 ];
 
-const workspaceHeadersV5 = <String, List<String>>{
-  'templates': [..._templateHeaders, 'logo_hash', 'firma_hash'],
-  'clients': [
-    'id',
-    'nombre_completo',
-    'cuit_cuil',
-    'direccion',
-    'email',
-    'celular',
-    'grupo',
-  ],
+const _clientHeaders = [
+  'id',
+  'nombre_completo',
+  'cuit_cuil',
+  'direccion',
+  'email',
+  'celular',
+  'grupo',
+];
+
+const _catalogTemplateHeaders = [
+  ..._templateHeaders,
+  'logo_hash',
+  'firma_hash',
+];
+
+const _sharedHeaders = <String, List<String>>{
   'products': [
     'id',
     'descripcion',
@@ -55,7 +61,27 @@ const workspaceHeadersV5 = <String, List<String>>{
   'invoice_items': [..._invoiceItemHeaders, 'product_id', 'sku'],
 };
 
-const tableHeaders = workspaceHeadersV5;
+const workspaceHeadersV5 = {
+  'templates': _catalogTemplateHeaders,
+  'clients': _clientHeaders,
+  ..._sharedHeaders,
+};
+
+const workspaceHeadersV6 = {
+  'templates': _catalogTemplateHeaders,
+  'clients': [
+    ..._clientHeaders,
+    'genero',
+    'titulacion',
+    'zona_horaria',
+    'nombres',
+    'apellidos',
+    'tipo_persona',
+  ],
+  ..._sharedHeaders,
+};
+
+const tableHeaders = workspaceHeadersV6;
 
 const catalogTables = ['clients', 'products', 'templates'];
 

@@ -26,6 +26,7 @@ import 'diagnostics.dart';
 import 'demo/demo_identity.dart';
 import 'email_templates.dart';
 import 'template_catalog.dart';
+import 'message_template_preview.dart';
 import 'draft_editor.dart';
 import 'invoice_c_dialog.dart';
 import 'invoice_index.dart';
@@ -1615,6 +1616,7 @@ class _WorkspaceState extends State<_Workspace> {
         existing ?? found,
         groups,
         editing: existing != null,
+        padronIdentity: found,
       );
       if (client == null || !mounted || !_canEdit) return;
       if (existing == null) {
@@ -2046,23 +2048,7 @@ class _WorkspaceState extends State<_Workspace> {
                     ),
                   if (available.isNotEmpty) ...[
                     const Divider(),
-                    CopyableText(
-                      child: Text(
-                        renderInvoiceEmail(
-                          template.subject,
-                          available.first.client!,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    CopyableText(
-                      child: Text(
-                        renderInvoiceEmail(
-                          template.body,
-                          available.first.client!,
-                        ),
-                      ),
-                    ),
+                    renderMessagePreview(template, available.first.client!),
                   ],
                 ],
               ),
@@ -2073,7 +2059,7 @@ class _WorkspaceState extends State<_Workspace> {
                 child: const UiText('Omitir'),
               ),
               FilledButton(
-                onPressed: available.isEmpty
+                onPressed: available.isEmpty || !canPreviewMessage(template)
                     ? null
                     : () => Navigator.pop(context, true),
                 child: const UiText('Enviar por Gmail'),
@@ -2109,8 +2095,7 @@ class _WorkspaceState extends State<_Workspace> {
             await gmail.sendInvoiceEmail(
               row.invoice,
               address: client.email!.trim(),
-              subject: renderInvoiceEmail(template.subject, client),
-              body: renderInvoiceEmail(template.body, client),
+              template: template,
             );
             sent++;
           } on WorkspaceFailure catch (failure) {
@@ -2402,6 +2387,7 @@ class _WorkspaceState extends State<_Workspace> {
       }
       final available = recipients.where((row) => row.phone != null).toList();
       var template = templates.first;
+      var previewIndex = 0;
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => StatefulBuilder(
@@ -2445,11 +2431,30 @@ class _WorkspaceState extends State<_Workspace> {
                     ),
                   if (available.isNotEmpty) ...[
                     const Divider(),
-                    Text(
-                      renderInvoiceEmail(
-                        template.body,
-                        available.first.client!,
+                    if (available.length > 1)
+                      DropdownButtonFormField<int>(
+                        initialValue: previewIndex,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          label: UiText('Vista previa para'),
+                        ),
+                        items: [
+                          for (final (index, row) in available.indexed)
+                            DropdownMenuItem(
+                              value: index,
+                              child: Text(
+                                row.client!.name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (index) {
+                          if (index != null) update(() => previewIndex = index);
+                        },
                       ),
+                    renderMessagePreview(
+                      template,
+                      available[previewIndex].client!,
                     ),
                   ],
                 ],
@@ -2461,7 +2466,7 @@ class _WorkspaceState extends State<_Workspace> {
                 child: const UiText('Omitir'),
               ),
               FilledButton(
-                onPressed: available.isEmpty
+                onPressed: available.isEmpty || !canPreviewMessage(template)
                     ? null
                     : () => Navigator.pop(context, true),
                 child: const UiText('Enviar por WhatsApp'),
@@ -2490,7 +2495,7 @@ class _WorkspaceState extends State<_Workspace> {
           await whatsapp.sendInvoiceWhatsApp(
             row.invoice,
             phone: row.phone!,
-            markdown: renderInvoiceEmail(template.body, current),
+            template: template,
           );
           sent++;
         } on Exception {

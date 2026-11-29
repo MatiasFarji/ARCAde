@@ -36,7 +36,8 @@ Map<String, Object?> catalogRecord(String table, List<String> row) {
     if (path is! List ||
         path.isEmpty ||
         path.last != row[1] ||
-        row.skip(3).take(3).any((value) => value.isNotEmpty)) {
+        row.skip(3).take(3).any((value) => value.isNotEmpty) ||
+        row.skip(7).any((value) => value.isNotEmpty)) {
       throw const WorkspaceFailure('Hay un grupo con datos incompatibles.');
     }
     return {'id': row[0], 'group': path};
@@ -49,6 +50,12 @@ Map<String, Object?> catalogRecord(String table, List<String> row) {
       if (row[4].isNotEmpty) 'email': row[4],
       if (row[5].isNotEmpty) 'mobile': row[5],
       if (row[6].isNotEmpty) 'group_id': row[6],
+      if (row.elementAtOrNull(7)?.isNotEmpty ?? false) 'gender': row[7],
+      if (row.elementAtOrNull(8)?.isNotEmpty ?? false) 'title': row[8],
+      if (row.elementAtOrNull(9)?.isNotEmpty ?? false) 'time_zone': row[9],
+      if (row.elementAtOrNull(10)?.isNotEmpty ?? false) 'first_name': row[10],
+      if (row.elementAtOrNull(11)?.isNotEmpty ?? false) 'last_name': row[11],
+      if (row.elementAtOrNull(12)?.isNotEmpty ?? false) 'person_type': row[12],
     },
     'products' when row[2] == 'grupo' => {'id': row[0], 'group_name': row[1]},
     'products' => {
@@ -98,7 +105,21 @@ List<String> readCatalogRecord(String table, Object? data) {
     final path = group();
     if (!data.containsKey('tax_id')) {
       if (path.isEmpty) throw failure;
-      return [field('id'), path.last, 'grupo', '', '', '', jsonEncode(path)];
+      return [
+        field('id'),
+        path.last,
+        'grupo',
+        '',
+        '',
+        '',
+        jsonEncode(path),
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+      ];
     }
     final taxId = field('tax_id');
     if (!_taxId.hasMatch(taxId)) throw failure;
@@ -110,6 +131,12 @@ List<String> readCatalogRecord(String table, Object? data) {
       field('email', optional: true),
       field('mobile', optional: true),
       field('group_id', optional: true),
+      field('gender', optional: true),
+      field('title', optional: true),
+      field('time_zone', optional: true),
+      field('first_name', optional: true),
+      field('last_name', optional: true),
+      field('person_type', optional: true),
     ];
   }
 

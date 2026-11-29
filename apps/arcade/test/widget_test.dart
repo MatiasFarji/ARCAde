@@ -9,6 +9,7 @@ import 'package:arcade/draft_editor.dart';
 import 'package:arcade/email_templates.dart';
 import 'package:arcade/billing_period_fields.dart';
 import 'package:arcade/main.dart';
+import 'package:arcade/client_details_dialog.dart';
 import 'package:arcade/client_lookup.dart';
 import 'package:arcade/catalog_conflict_dialog.dart';
 import 'package:arcade/storage/catalog_sync.dart';
@@ -26,6 +27,66 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 
 void main() {
+  testWidgets(
+    'the client editor only shows name fields for its registered type',
+    (tester) async {
+      var client = const Client(
+        id: '1',
+        name: 'Estudio García SRL',
+        personType: ClientPersonType.company,
+      );
+      Client? saved;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async => saved = await showClientDetails(
+                  context,
+                  client,
+                  [],
+                  editing: true,
+                ),
+                child: const Text('Abrir'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Abrir'));
+      await tester.pumpAndSettle();
+      final legalName = find.widgetWithText(TextFormField, 'Razón social');
+      expect(legalName, findsOneWidget);
+      expect(find.widgetWithText(TextFormField, 'Nombres'), findsNothing);
+      expect(find.widgetWithText(TextFormField, 'Apellidos'), findsNothing);
+      expect(find.byType(DropdownButtonFormField<String>), findsOneWidget);
+      await tester.enterText(legalName, 'Estudio García y Asociados SRL');
+      await tester.tap(find.text('Guardar cliente'));
+      await tester.pumpAndSettle();
+      expect(saved?.name, 'Estudio García y Asociados SRL');
+      expect(saved?.personType, ClientPersonType.company);
+
+      client = const Client(
+        id: '2',
+        name: 'Ana María García López',
+        firstName: 'Ana María',
+        lastName: 'García López',
+        personType: ClientPersonType.individual,
+      );
+      await tester.tap(find.text('Abrir'));
+      await tester.pumpAndSettle();
+      expect(legalName, findsNothing);
+      expect(find.widgetWithText(TextFormField, 'Nombres'), findsOneWidget);
+      final lastName = find.widgetWithText(TextFormField, 'Apellidos');
+      expect(lastName, findsOneWidget);
+      await tester.enterText(lastName, 'De la Cruz');
+      await tester.tap(find.text('Guardar cliente'));
+      await tester.pumpAndSettle();
+      expect(saved?.name, 'Ana María De la Cruz');
+      expect(saved?.personType, ClientPersonType.individual);
+    },
+  );
+
   testWidgets('WhatsApp settings expose direct unlink and diagnostic reset', (
     tester,
   ) async {
@@ -78,7 +139,10 @@ void main() {
     expect(workspace.address, isNull);
     expect(unlink, findsNothing);
     expect(find.text('Configurar WhatsApp'), findsOneWidget);
-    expect(find.textContaining('Se borró la vinculación local.'), findsOneWidget);
+    expect(
+      find.textContaining('Se borró la vinculación local.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets(
@@ -331,10 +395,7 @@ void main() {
       final confirm = find.widgetWithText(FilledButton, 'Confirmar');
       await tester.tap(selectPage);
       await tester.pumpAndSettle();
-      expect(
-        find.text('Selected invoices: $invoicePageSize'),
-        findsOneWidget,
-      );
+      expect(find.text('Selected invoices: $invoicePageSize'), findsOneWidget);
       await tester.tap(selectPage);
       await tester.pumpAndSettle();
       expect(selectAll, findsNothing);
@@ -343,10 +404,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(selectAll);
       await tester.pumpAndSettle();
-      expect(
-        find.text('Selected invoices: ${matches.length}'),
-        findsOneWidget,
-      );
+      expect(find.text('Selected invoices: ${matches.length}'), findsOneWidget);
       expect(find.text(matches.last.formattedNumber), findsNothing);
       expect(selected, isNull);
       await tester.tap(confirm);
@@ -1380,8 +1438,12 @@ void main() {
       find.widgetWithText(TextFormField, 'Asunto'),
       'Tu factura',
     );
+    final preview = find.widgetWithText(FilledButton, 'Vista previa');
     final save = find.widgetWithText(FilledButton, 'Guardar');
-    await tester.ensureVisible(save);
+    await tester.ensureVisible(preview);
+    await tester.tap(preview);
+    await tester.pumpAndSettle();
+    expect(find.text('Vista previa de plantilla'), findsOneWidget);
     await tester.tap(save);
     await tester.pumpAndSettle();
     expect(find.text('Aviso principal'), findsOneWidget);
@@ -1399,8 +1461,46 @@ void main() {
     );
     final body = find.widgetWithText(TextFormField, 'Texto de la plantilla');
     await tester.ensureVisible(body);
-    await tester.enterText(body, 'Hola {{nombre}} {{apellido}}, va tu PDF.');
-    await tester.ensureVisible(save);
+    await tester.enterText(
+      body,
+      r'Hola $(capitalize({{nombre}} {{apellido}})), va tu PDF.',
+    );
+    await tester.pump();
+    final editable = find.descendant(
+      of: body,
+      matching: find.byType(EditableText),
+    );
+    final spans = tester
+        .widget<EditableText>(editable)
+        .controller
+        .buildTextSpan(context: tester.element(editable), withComposing: false)
+        .children!
+        .whereType<TextSpan>()
+        .where((span) => span.style != null);
+    expect(spans.map((span) => span.text), [
+      r'$(capitalize(',
+      '{{nombre}}',
+      '{{apellido}}',
+    ]);
+    expect(spans.first.style!.color, isNot(spans.last.style!.color));
+    final subject = find.widgetWithText(TextFormField, 'Asunto');
+    await tester.ensureVisible(subject);
+    await tester.enterText(
+      subject,
+      r'Factura $(genderize($(titulacion)) $(capitalize({{apellido}}))',
+    );
+    await tester.tap(preview);
+    await tester.pumpAndSettle();
+    expect(find.text('Vista previa de plantilla'), findsNothing);
+    expect(
+      find.text('Revisá la sintaxis de las funciones y sus paréntesis.'),
+      findsOneWidget,
+    );
+    await tester.enterText(subject, 'Recordatorio');
+    await tester.ensureVisible(preview);
+    await tester.tap(preview);
+    await tester.pumpAndSettle();
+    expect(find.text('Vista previa de plantilla'), findsOneWidget);
     await tester.tap(save);
     await tester.pumpAndSettle();
     expect(find.text('Recordatorio'), findsNWidgets(2));
@@ -1599,7 +1699,7 @@ void main() {
     expect(workspace.sentEmails.single.subject, 'Recordatorio');
     expect(
       workspace.sentEmails.single.body,
-      contains('Hola Receptor de prueba,'),
+      contains('Hola Receptor De Prueba,'),
     );
 
     expect(tester.takeException(), isNull);
@@ -1930,8 +2030,19 @@ void main() {
     await tester.tap(find.text('Emails'));
     await tester.pumpAndSettle();
     expect(find.text('Default'), findsOneWidget);
-    expect(find.byType(SelectableText), findsOneWidget);
+    expect(find.byType(SelectableText), findsNothing);
+    await tester.tap(find.byTooltip('Ayuda de plantillas'));
+    await tester.pumpAndSettle();
+    expect(find.text(r'$SALUDO'), findsOneWidget);
+    expect(find.byType(Table), findsNWidgets(2));
+    expect(
+      find.text('Factura para Dra. Ana María García López.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Cerrar').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Cerrar'));
+
     await tester.pumpAndSettle();
     expect(find.byTooltip('Más opciones'), findsOneWidget);
     await tester.tap(find.text('Configuración'));
@@ -2291,10 +2402,18 @@ base mixin _TestGmailState on _TestWorkspace implements GmailWorkspace {
   Future<void> sendInvoiceEmail(
     IssuedInvoice invoice, {
     required String address,
-    required String subject,
-    required String body,
+    String subject = '',
+    String body = '',
+    DocumentTemplate? template,
   }) async {
-    sentEmails.add((address: address, subject: subject, body: body));
+    final client = (await invoiceEmailClient(invoice))!;
+    sentEmails.add((
+      address: address,
+      subject: template == null
+          ? subject
+          : renderInvoiceEmail(template.subject, client),
+      body: template == null ? body : renderInvoiceEmail(template.body, client),
+    ));
   }
 }
 

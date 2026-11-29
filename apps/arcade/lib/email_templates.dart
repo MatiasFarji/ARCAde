@@ -1,4 +1,4 @@
-import 'package:billing_domain/billing_domain.dart';
+export 'message_template.dart' show renderInvoiceEmail;
 
 enum TemplateKind { invoice, email, whatsapp, exportCsv, exportXml, exportJson }
 
@@ -26,14 +26,16 @@ typedef DocumentTemplate = ({
   String body,
 });
 
+const _recipient = r'$(if($JURIDICA | $RAZONSOCIAL | $NOMBRE $APELLIDO))';
+
 DocumentTemplate defaultEmailTemplate(String language) => (
   id: defaultEmailTemplateId,
   kind: TemplateKind.email,
   label: 'Default',
   subject: language == 'en' ? 'Your invoice' : 'Tu comprobante',
   body: language == 'en'
-      ? 'Hello {{first_name}} {{last_name}},\n\nYour document is attached.\n\nThank you.'
-      : 'Hola {{nombre}} {{apellido}},\n\nTe enviamos el comprobante adjunto.\n\nGracias.',
+      ? 'Hello $_recipient,\n\nYour document is attached.\n\nThank you.'
+      : 'Hola $_recipient,\n\nTe enviamos el comprobante adjunto.\n\nGracias.',
 );
 
 DocumentTemplate defaultWhatsAppTemplate(String language) => (
@@ -42,8 +44,8 @@ DocumentTemplate defaultWhatsAppTemplate(String language) => (
   label: 'Default',
   subject: '',
   body: language == 'en'
-      ? 'Hello {{first_name}} {{last_name}},\n\nYour invoice is attached.\n\nThank you!'
-      : 'Hola {{nombre}} {{apellido}},\n\nTe enviamos el comprobante adjunto.\n\n¡Gracias!',
+      ? 'Hello $_recipient,\n\nYour invoice is attached.\n\nThank you!'
+      : 'Hola $_recipient,\n\nTe enviamos el comprobante adjunto.\n\n¡Gracias!',
 );
 
 List<DocumentTemplate> templatesForKind(
@@ -67,25 +69,6 @@ List<DocumentTemplate> templatesForKind(
         : templates.removeAt(preferred),
     ...templates,
   ];
-}
-
-String renderInvoiceEmail(String template, Client client) {
-  final name = client.name.trim();
-  final comma = name.indexOf(',');
-  final parts = name.split(RegExp(r'\s+'));
-  final first = comma < 0 ? parts.first : name.substring(comma + 1).trim();
-  final last = comma < 0
-      ? parts.skip(1).join(' ')
-      : name.substring(0, comma).trim();
-  return template
-      .replaceAllMapped(
-        RegExp(r'\{\{(nombre|apellido|first_name|last_name)\}\}'),
-        (match) => switch (match[1]) {
-          'nombre' || 'first_name' => first,
-          _ => last,
-        },
-      )
-      .replaceAll(' ,', ',');
 }
 
 bool validInvoiceEmail(String value) =>

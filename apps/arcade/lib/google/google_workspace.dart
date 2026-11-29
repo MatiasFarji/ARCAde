@@ -1282,7 +1282,8 @@ final class GoogleWorkspace
   Future<void> sendInvoiceWhatsApp(
     IssuedInvoice invoice, {
     required String phone,
-    required String markdown,
+    String markdown = '',
+    DocumentTemplate? template,
   }) async {
     final key = _whatsappStorageKey;
     final pairing = key == null ? null : await _readWhatsAppPairing(key);
@@ -1317,7 +1318,9 @@ final class GoogleWorkspace
         pointOfSale: invoice.id.pointOfSale,
         number: invoice.id.number,
       ),
-      caption: markdown,
+      caption: template == null
+          ? markdown
+          : renderInvoiceEmail(template.body, current!),
       bytes: pdf,
       trace: (message) => trace?.call('WhatsApp: $message'),
     );
@@ -1327,8 +1330,9 @@ final class GoogleWorkspace
   Future<void> sendInvoiceEmail(
     IssuedInvoice invoice, {
     required String address,
-    required String subject,
-    required String body,
+    String subject = '',
+    String body = '',
+    DocumentTemplate? template,
   }) async {
     final session = await _gmailSession();
     if (session == null) {
@@ -1355,14 +1359,19 @@ final class GoogleWorkspace
           value: jsonEncode({'token': refreshed, 'sender': session.sender}),
         );
       }
+      final sentAt = DateTime.now();
       await sendGmailPdf(
         client,
         access.accessToken,
         invoice,
         sender: session.sender,
         address: address,
-        subject: subject,
-        body: body,
+        subject: template == null
+            ? subject
+            : renderInvoiceEmail(template.subject, latest!, sentAt: sentAt),
+        body: template == null
+            ? body
+            : renderInvoiceEmail(template.body, latest!, sentAt: sentAt),
         pdf: pdf,
       );
     } finally {

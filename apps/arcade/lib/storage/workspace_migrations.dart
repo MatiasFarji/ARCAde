@@ -15,6 +15,7 @@ typedef MigrationResult = ({
   List<CatalogConflict> conflicts,
 });
 
+const _headers6 = {...workspaceHeadersV6, 'pending_changes': pendingHeader};
 const _headers5 = {...workspaceHeadersV5, 'pending_changes': pendingHeader};
 final _headers4 = {
   ..._headers5,
@@ -90,6 +91,14 @@ final _equivalences = <int, _Step>{
     renamed: {},
     readCatalog: _readSchema4Record,
     transform: _migrateSchema4To5,
+  ),
+  5: (
+    to: 6,
+    source: _headers5,
+    target: _headers6,
+    renamed: {},
+    readCatalog: _readSchema5Record,
+    transform: null,
   ),
 };
 
@@ -208,8 +217,18 @@ Future<MigrationResult> migrateWorkspace(
   return (rows: rows, conflicts: conflicts);
 }
 
-List<String> _readSchema4Record(String table, Object? value) {
+List<String> _readSchema5Record(String table, Object? value) {
   final row = readCatalogRecord(table, value);
+  if (table != 'clients') return row;
+  final oldLength = _headers5[table]!.length;
+  if (row.skip(oldLength).any((field) => field.isNotEmpty)) {
+    _conflict('Un cliente contiene campos de un esquema más reciente.');
+  }
+  return row.take(oldLength).toList();
+}
+
+List<String> _readSchema4Record(String table, Object? value) {
+  final row = _readSchema5Record(table, value);
   if (table == 'products') return row.take(4).toList();
   if (table == 'clients' && row[2] != 'grupo') {
     final record = value as Map<String, dynamic>;

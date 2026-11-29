@@ -22,7 +22,11 @@ final class CsvWorkspace implements DraftRepository {
   CsvWorkspace(this.root);
 
   final Directory root;
-  static final _codec = Csv(fieldDelimiter: ',', dynamicTyping: false, autoDetect: false);
+  static final _codec = Csv(
+    fieldDelimiter: ',',
+    dynamicTyping: false,
+    autoDetect: false,
+  );
   static const _uuid = Uuid();
   static const _headers = {...tableHeaders, 'pending_changes': pendingHeader};
   static final _committedName = RegExp(r'^snapshot_[0-9]{12}$');
@@ -91,6 +95,16 @@ final class CsvWorkspace implements DraftRepository {
             email: _optional(row[4]),
             mobile: _optional(row[5]),
             group: groups[row[6]] ?? const [],
+            gender: ClientGender.values
+                .where((gender) => gender.name == row[7])
+                .firstOrNull,
+            title: _optional(row[8]),
+            timeZone: _optional(row[9]),
+            firstName: _optional(row[10]),
+            lastName: _optional(row[11]),
+            personType: ClientPersonType.values
+                .where((type) => type.name == row[12])
+                .firstOrNull,
           ),
     ];
   });
@@ -146,6 +160,12 @@ final class CsvWorkspace implements DraftRepository {
       '',
       '',
       jsonEncode(group),
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
     ], time);
   });
 
@@ -201,6 +221,12 @@ final class CsvWorkspace implements DraftRepository {
       client.email?.trim() ?? '',
       client.mobile?.trim() ?? '',
       groupId,
+      client.gender?.name ?? '',
+      client.title?.trim() ?? '',
+      client.timeZone?.trim() ?? '',
+      client.firstName?.trim() ?? '',
+      client.lastName?.trim() ?? '',
+      client.personType?.name ?? '',
     ];
   }
 
@@ -555,7 +581,11 @@ final class CsvWorkspace implements DraftRepository {
   Future<List<CatalogConflict>> catalogConflicts() => _withLock(() async {
     final active = (await _snapshots()).lastOrNull;
     if (active == null) return [];
-    return _catalogConflicts(await _readMetadata(active));
+    final metadata = await _readMetadata(active);
+    if (metadata['schema_version'] != workspaceSchemaVersion) {
+      return (await _readCurrent()).conflicts;
+    }
+    return _catalogConflicts(metadata);
   });
 
   List<CatalogConflict> _catalogConflicts(Map<String, dynamic> metadata) => [

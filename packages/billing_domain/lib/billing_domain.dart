@@ -49,22 +49,38 @@ BigInt? _parseUnits(String input, int scale, int maxWholeDigits) {
   return BigInt.parse('${match[1]}$fractional');
 }
 
+enum ClientGender { masculine, feminine }
+
+enum ClientPersonType { individual, company }
+
 final class Client {
   const Client({
     required this.id,
     required this.name,
+    this.firstName,
+    this.lastName,
+    this.personType,
     this.taxId,
     this.address,
     this.email,
     this.mobile,
+    this.gender,
+    this.title,
+    this.timeZone,
     this.group = const [],
   });
   final String id;
   final String name;
+  final String? firstName;
+  final String? lastName;
+  final ClientPersonType? personType;
   final String? taxId;
   final String? address;
   final String? email;
   final String? mobile;
+  final ClientGender? gender;
+  final String? title;
+  final String? timeZone;
   final List<String> group;
 }
 

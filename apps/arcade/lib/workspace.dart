@@ -74,8 +74,9 @@ abstract interface class GmailWorkspace {
   Future<void> sendInvoiceEmail(
     IssuedInvoice invoice, {
     required String address,
-    required String subject,
-    required String body,
+    String subject = '',
+    String body = '',
+    DocumentTemplate? template,
   });
 }
 
@@ -105,7 +106,8 @@ abstract interface class WhatsAppWorkspace implements InvoiceContactWorkspace {
   Future<void> sendInvoiceWhatsApp(
     IssuedInvoice invoice, {
     required String phone,
-    required String markdown,
+    String markdown = '',
+    DocumentTemplate? template,
   });
 }
 

@@ -703,14 +703,22 @@ final class ArcaPadronClient implements PadronService {
         .child('personaReturn')
         ?.child('datosGenerales');
     if (person == null || person.fieldText('idPersona') != taxId) return null;
-    final personal = _join([
-      person.fieldText('nombre'),
-      person.fieldText('apellido'),
-    ], ' ');
-    final name = person.fieldText('razonSocial') ?? personal;
+    final personType = _padronPersonType(person);
+    final firstName = person.fieldText('nombre');
+    final lastName = person.fieldText('apellido');
+    final personal = _join([firstName, lastName], ' ');
+    final name = _padronClientName(person, personType, personal);
     if (name.trim().isEmpty) return null;
     final address = _domicileAddress(person.child('domicilioFiscal'));
-    return Client(id: taxId, taxId: taxId, name: name, address: address);
+    return Client(
+      id: taxId,
+      taxId: taxId,
+      name: name,
+      firstName: personType == ClientPersonType.company ? null : firstName,
+      lastName: personType == ClientPersonType.company ? null : lastName,
+      personType: personType,
+      address: address,
+    );
   }
 
   Future<String?> fiscalAddress(String taxId) async {
@@ -792,13 +800,11 @@ final class ArcaPadronClient implements PadronService {
       );
     }
     final key = person.fieldText('idPersona');
-    final name = _join([
-      person.fieldText('nombre'),
-      person.fieldText('apellido'),
-    ], ' ');
-    final fullName = name.isEmpty
-        ? (person.fieldText('razonSocial') ?? '')
-        : name;
+    final personType = _padronPersonType(person);
+    final firstName = person.fieldText('nombre');
+    final lastName = person.fieldText('apellido');
+    final name = _join([firstName, lastName], ' ');
+    final fullName = _padronClientName(person, personType, name);
     if (key != id || !_cuitPattern.hasMatch(id) || fullName.isEmpty) {
       wsaa.soap.trace?.call(
         'Padrón A13: ficha incompleta (identidad coincidente: ${key == id}; nombre presente: ${fullName.isNotEmpty}).',
@@ -822,9 +828,30 @@ final class ArcaPadronClient implements PadronService {
       id: id,
       taxId: id,
       name: fullName,
+      firstName: personType == ClientPersonType.company ? null : firstName,
+      lastName: personType == ClientPersonType.company ? null : lastName,
+      personType: personType,
       address: address.isEmpty ? null : address,
     );
   }
+}
+
+ClientPersonType? _padronPersonType(XmlElement person) =>
+    switch (person.fieldText('tipoPersona')?.trim().toUpperCase()) {
+      'FISICA' || 'FÍSICA' => ClientPersonType.individual,
+      'JURIDICA' || 'JURÍDICA' => ClientPersonType.company,
+      _ => null,
+    };
+
+String _padronClientName(
+  XmlElement person,
+  ClientPersonType? type,
+  String personalName,
+) {
+  final legalName = person.fieldText('razonSocial') ?? '';
+  return type == ClientPersonType.company || personalName.isEmpty
+      ? legalName
+      : personalName;
 }
 
 String _domicileAddress(XmlElement? domicile) {

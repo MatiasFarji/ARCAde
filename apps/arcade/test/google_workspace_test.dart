@@ -308,6 +308,12 @@ void main() {
         'ana@example.com',
         '+5491100000000',
         '',
+        'feminine',
+        'Dra.',
+        'Europe/Madrid',
+        'Ana María',
+        'García López',
+        'individual',
       ],
     ];
     const invoice = {
@@ -531,6 +537,12 @@ void main() {
       'name': 'Cliente importado',
       'email': 'ana@example.com',
       'mobile': '+5491100000000',
+      'gender': 'feminine',
+      'title': 'Dra.',
+      'time_zone': 'Europe/Madrid',
+      'first_name': 'Ana María',
+      'last_name': 'García López',
+      'person_type': 'individual',
     });
     final original = fromDrive.single;
     expect(original.first, '20100000017');

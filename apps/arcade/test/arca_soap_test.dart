@@ -175,6 +175,8 @@ void main() {
     );
     final issuer = await padron.fiscalIdentity('20100000017');
     expect(issuer?.name, 'Ana Ejemplo');
+    expect(issuer?.firstName, 'Ana');
+    expect(issuer?.lastName, 'Ejemplo');
     expect(issuer?.address, startsWith('Calle 123'));
     expect(await padron.fiscalIdentity('20100000018'), isNull);
   });
@@ -663,56 +665,64 @@ void main() {
     },
   );
 
-  test(
-    'A13 returns every matching identity, keeping fiscal domicile',
-    () async {
-      final signer = _Signer();
-      final httpClient = MockClient((request) async {
-        if (request.url.host == 'wsaahomo.afip.gov.ar') return _ticket();
-        expect(request.headers['soapaction'], '""');
-        expect(
-          request.body,
-          contains('<cuitRepresentada>20100000017</cuitRepresentada>'),
-        );
-        if (request.body.contains('<svc:getIdPersonaListByDocumento>')) {
-          expect(request.body, contains('<documento>10000002</documento>'));
-          return _soap(_padron, 'getIdPersonaListByDocumentoResponse', '''
+  test('A13 returns every matching identity, keeping fiscal domicile', () async {
+    final signer = _Signer();
+    final httpClient = MockClient((request) async {
+      if (request.url.host == 'wsaahomo.afip.gov.ar') return _ticket();
+      expect(request.headers['soapaction'], '""');
+      expect(
+        request.body,
+        contains('<cuitRepresentada>20100000017</cuitRepresentada>'),
+      );
+      if (request.body.contains('<svc:getIdPersonaListByDocumento>')) {
+        expect(request.body, contains('<documento>10000002</documento>'));
+        return _soap(_padron, 'getIdPersonaListByDocumentoResponse', '''
 <idPersonaListReturn>
   <idPersona>20100000025</idPersona><idPersona>23100000024</idPersona>
 </idPersonaListReturn>
 ''');
-        }
-        final id = RegExp(r'<idPersona>([0-9]+)</idPersona>')
-            .firstMatch(request.body)![1];
-        return _soap(_padron, 'getPersonaResponse', '''
+      }
+      final id = RegExp(r'<idPersona>([0-9]+)</idPersona>')
+          .firstMatch(request.body)![1];
+      final isCompany = id == '23100000024';
+      final identity = isCompany
+          ? '<tipoPersona>JURIDICA</tipoPersona><razonSocial>Estudio García SRL</razonSocial>'
+          : '<tipoPersona>FISICA</tipoPersona><nombre>Ejemplo María</nombre><apellido>De la Cruz</apellido>';
+      return _soap(_padron, 'getPersonaResponse', '''
 <personaReturn><persona>
-  <idPersona>$id</idPersona><nombre>Ejemplo</nombre><apellido>Dos</apellido>
+  <idPersona>$id</idPersona>$identity
   <domicilio><tipoDomicilio>LEGAL</tipoDomicilio><direccion>Otro domicilio</direccion></domicilio>
   <domicilio><tipoDomicilio>FISCAL</tipoDomicilio><direccion>Calle 123</direccion><localidad>Prueba</localidad></domicilio>
 </persona></personaReturn>
 ''');
-      });
-      final wsaa = WsaaClient(
-        ArcaSoapClient(httpClient: httpClient),
-        signer,
-        clock: () => _clock,
-      );
-      final clients = await ArcaPadronClient(
-        wsaa,
-        '20100000017',
-      ).findByDni('10000002');
-      expect(clients.map((client) => client.taxId), [
-        '20100000025',
-        '23100000024',
-      ]);
-      expect(clients.first.name, 'Ejemplo Dos');
-      expect(clients.first.address, 'Calle 123, Prueba');
-      expect(
-        signer.requests.single,
-        contains('<service>ws_sr_padron_a13</service>'),
-      );
-    },
-  );
+    });
+    final wsaa = WsaaClient(
+      ArcaSoapClient(httpClient: httpClient),
+      signer,
+      clock: () => _clock,
+    );
+    final clients = await ArcaPadronClient(
+      wsaa,
+      '20100000017',
+    ).findByDni('10000002');
+    expect(clients.map((client) => client.taxId), [
+      '20100000025',
+      '23100000024',
+    ]);
+    expect(clients.first.name, 'Ejemplo María De la Cruz');
+    expect(clients.first.firstName, 'Ejemplo María');
+    expect(clients.first.lastName, 'De la Cruz');
+    expect(clients.first.personType, ClientPersonType.individual);
+    expect(clients.last.name, 'Estudio García SRL');
+    expect(clients.last.firstName, isNull);
+    expect(clients.last.lastName, isNull);
+    expect(clients.last.personType, ClientPersonType.company);
+    expect(clients.first.address, 'Calle 123, Prueba');
+    expect(
+      signer.requests.single,
+      contains('<service>ws_sr_padron_a13</service>'),
+    );
+  });
 }
 
 final class _Signer implements CmsSigner {
