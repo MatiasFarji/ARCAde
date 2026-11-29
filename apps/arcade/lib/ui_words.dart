@@ -122,6 +122,11 @@ const _translations = <String, Map<String, String>>{
     'Plantilla de email': 'Email template',
     'Cliente sin correo válido': 'Customer has no valid email',
     'Seleccioná los comprobantes para enviar.': 'Select the invoices to send.',
+    'Seleccionar todos los de esta página': 'Select all on this page',
+    '¿Seleccionar todos los comprobantes que coinciden con el filtro?':
+        'Select all invoices matching the filter?',
+    'No se pudieron seleccionar todos los comprobantes.':
+        'Could not select all invoices.',
     'Comprobantes seleccionados': 'Selected invoices',
     'Cancelar selección': 'Cancel selection',
     'Enviando comprobantes…': 'Sending invoices…',

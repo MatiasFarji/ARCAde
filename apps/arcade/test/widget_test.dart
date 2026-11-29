@@ -278,30 +278,38 @@ void main() {
   testWidgets(
     'shows WhatsApp invoice selection only when a sender is available',
     (tester) async {
-      final invoice = IssuedInvoice(
-        id: const FiscalRequestId(
+      IssuedInvoice invoice(int number, String customer) => IssuedInvoice(
+        id: FiscalRequestId(
           issuer: '20100000017',
           pointOfSale: 6,
           documentType: 11,
-          number: 1,
+          number: number,
         ),
         cae: '12345678901234',
-        customer: 'Cliente',
+        customer: customer,
         total: Money.tryParse('12')!,
         issuedAt: DateTime(2026, 11, 29),
       );
-      final index = Future<InvoiceIndex>.value(DemoInvoiceIndex([invoice]));
+      final matches = [
+        for (var number = invoicePageSize + 1; number > 0; number--)
+          invoice(number, 'Cliente'),
+      ];
+      final index = Future<InvoiceIndex>.value(
+        DemoInvoiceIndex([invoice(99, 'Otro receptor'), ...matches]),
+      );
       List<IssuedInvoice>? selected;
       Widget app({required bool configured}) => MaterialApp(
         home: Scaffold(
-          body: InvoiceSearch(
-            invoices: index,
-            onRefresh: null,
-            onWhatsApp: configured
-                ? (invoices) async {
-                    selected = invoices;
-                  }
-                : null,
+          body: SingleChildScrollView(
+            child: InvoiceSearch(
+              invoices: index,
+              onRefresh: null,
+              onWhatsApp: configured
+                  ? (invoices) async {
+                      selected = invoices;
+                    }
+                  : null,
+            ),
           ),
         ),
       );
@@ -314,12 +322,36 @@ void main() {
       expect(send, findsOneWidget);
       await tester.tap(send);
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(Checkbox).first);
+      await tester.enterText(find.byType(TextField), 'Cliente');
+      await tester.pumpAndSettle(const Duration(milliseconds: 300));
+      final selectPage = find.text('Seleccionar todos los de esta página');
+      final selectAll = find.text(
+        '¿Seleccionar todos los comprobantes que coinciden con el filtro?',
+      );
+      final confirm = find.widgetWithText(FilledButton, 'Confirmar');
+      await tester.tap(selectPage);
       await tester.pumpAndSettle();
+      expect(
+        find.text('Selected invoices: $invoicePageSize'),
+        findsOneWidget,
+      );
+      await tester.tap(selectPage);
+      await tester.pumpAndSettle();
+      expect(selectAll, findsNothing);
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      await tester.tap(selectPage);
+      await tester.pumpAndSettle();
+      await tester.tap(selectAll);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Selected invoices: ${matches.length}'),
+        findsOneWidget,
+      );
+      expect(find.text(matches.last.formattedNumber), findsNothing);
       expect(selected, isNull);
-      await tester.tap(find.widgetWithText(FilledButton, 'Confirmar'));
+      await tester.tap(confirm);
       await tester.pumpAndSettle();
-      expect(selected, [invoice]);
+      expect(selected, matches);
     },
   );
 

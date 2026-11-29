@@ -115,6 +115,11 @@ class _InvoicePagesState extends State<_InvoicePages> {
   var _filter = InvoiceFilter();
   _SendVia? _sendVia;
   final _sendSelection = <String, IssuedInvoice>{};
+  Object? _selectionRequest;
+  bool _allMatchesSelected = false;
+
+  bool get _selectionBusy =>
+      _selectionRequest != null || (_debounce?.isActive ?? false);
 
   bool _hasFiscalPdf(IssuedInvoice invoice) =>
       !invoice.simulated &&
@@ -125,7 +130,7 @@ class _InvoicePagesState extends State<_InvoicePages> {
 
   Future<void> _confirmSend() async {
     final via = _sendVia;
-    if (via == null || _sendSelection.isEmpty) return;
+    if (via == null || _sendSelection.isEmpty || _selectionBusy) return;
     final send = _sender(via);
     if (send == null) return;
     final selected = _sendSelection.values.toList();
@@ -135,7 +140,63 @@ class _InvoicePagesState extends State<_InvoicePages> {
 
   void _clearSendSelection() {
     _sendVia = null;
+    _resetSelectedInvoices();
+  }
+
+  void _resetSelectedInvoices() {
     _sendSelection.clear();
+    _selectionRequest = null;
+    _allMatchesSelected = false;
+  }
+
+  void _selectInvoices(Iterable<IssuedInvoice> invoices, bool selected) {
+    setState(() {
+      _allMatchesSelected = false;
+      for (final invoice in invoices) {
+        if (selected) {
+          _sendSelection[invoice.key] = invoice;
+        } else {
+          _sendSelection.remove(invoice.key);
+        }
+      }
+    });
+  }
+
+  Future<void> _selectAllMatches(InvoicePage visiblePage) async {
+    final request = Object();
+    final index = widget.index;
+    final filter = _filter;
+    final visibleCursor = _cursors.last;
+    setState(() => _selectionRequest = request);
+    final matches = <String, IssuedInvoice>{};
+    try {
+      int? cursor = 0;
+      while (cursor != null) {
+        final page = cursor == visibleCursor
+            ? visiblePage
+            : await index.page(filter, cursor: cursor);
+        if (!mounted || _selectionRequest != request) return;
+        for (final invoice in page.invoices.where(_hasFiscalPdf)) {
+          matches[invoice.key] = invoice;
+        }
+        cursor = page.nextCursor;
+      }
+      setState(() {
+        _sendSelection
+          ..clear()
+          ..addAll(matches);
+        _allMatchesSelected = true;
+        _selectionRequest = null;
+      });
+    } on Object {
+      if (!mounted || _selectionRequest != request) return;
+      setState(() => _selectionRequest = null);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: UiText('No se pudieron seleccionar todos los comprobantes.'),
+        ),
+      );
+    }
   }
 
   Timer? _debounce;
@@ -148,6 +209,7 @@ class _InvoicePagesState extends State<_InvoicePages> {
       _clearSendSelection();
     }
     if (identical(oldWidget.index, widget.index)) return;
+    _resetSelectedInvoices();
     _cursors
       ..clear()
       ..add(0);
@@ -164,10 +226,12 @@ class _InvoicePagesState extends State<_InvoicePages> {
   void _filterChanged(String _) {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 250), _applyFilters);
+    if (_sendVia != null) setState(_resetSelectedInvoices);
   }
 
   void _applyFilters() {
     _debounce?.cancel();
+    _resetSelectedInvoices();
     _cursors
       ..clear()
       ..add(0);
@@ -254,7 +318,9 @@ class _InvoicePagesState extends State<_InvoicePages> {
                 backgroundColor: Colors.blue.shade800,
                 foregroundColor: Colors.white,
               ),
-              onPressed: _sendSelection.isEmpty ? null : _confirmSend,
+              onPressed: _sendSelection.isEmpty || _selectionBusy
+                  ? null
+                  : _confirmSend,
               child: const UiText('Confirmar'),
             ),
             FilledButton(
@@ -346,6 +412,14 @@ class _InvoicePagesState extends State<_InvoicePages> {
             );
           }
           final page = snapshot.requireData;
+          final selectable = _sendVia == null
+              ? const <IssuedInvoice>[]
+              : page.invoices.where(_hasFiscalPdf).toList();
+          final selectedOnPage = selectable
+              .where((invoice) => _sendSelection.containsKey(invoice.key))
+              .length;
+          final pageSelected =
+              selectable.isNotEmpty && selectedOnPage == selectable.length;
           return FutureBuilder<CreditBalanceSnapshot>(
             future: widget.credits,
             builder: (context, creditSnapshot) => Column(
@@ -354,6 +428,34 @@ class _InvoicePagesState extends State<_InvoicePages> {
                   const UiText(
                     'No hay comprobantes que coincidan con la búsqueda.',
                   ),
+                if (selectable.isNotEmpty)
+                  CheckboxListTile(
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: const UiText('Seleccionar todos los de esta página'),
+                    tristate: true,
+                    value: pageSelected
+                        ? true
+                        : selectedOnPage == 0
+                        ? false
+                        : null,
+                    onChanged: _selectionBusy
+                        ? null
+                        : (_) => _selectInvoices(selectable, !pageSelected),
+                  ),
+                if (_selectionRequest != null)
+                  const LinearProgressIndicator()
+                else if (pageSelected &&
+                    !_allMatchesSelected &&
+                    (_cursors.length > 1 || page.nextCursor != null))
+                  TextButton(
+                    onPressed: _selectionBusy
+                        ? null
+                        : () => _selectAllMatches(page),
+                    child: const UiText(
+                      '¿Seleccionar todos los comprobantes que coinciden con el filtro?',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
                 for (final invoice in page.invoices)
                   RecordCard(
                     key: ValueKey(invoice.key),
@@ -361,13 +463,11 @@ class _InvoicePagesState extends State<_InvoicePages> {
                       leading: _sendVia != null && _hasFiscalPdf(invoice)
                           ? Checkbox(
                               value: _sendSelection.containsKey(invoice.key),
-                              onChanged: (selected) => setState(() {
-                                if (selected == true) {
-                                  _sendSelection[invoice.key] = invoice;
-                                } else {
-                                  _sendSelection.remove(invoice.key);
-                                }
-                              }),
+                              onChanged: _selectionBusy
+                                  ? null
+                                  : (selected) => _selectInvoices([
+                                      invoice,
+                                    ], selected == true),
                             )
                           : null,
                       title: CopyableText(child: Text(invoice.formattedNumber)),
