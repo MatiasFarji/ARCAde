@@ -9,12 +9,14 @@ import androidx.browser.customtabs.CustomTabsClient
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.InputStream
 import java.util.concurrent.Executors
 
 class MainActivity : FlutterFragmentActivity() {
     private val worker = Executors.newSingleThreadExecutor()
-    private var pendingSave: Pair<ByteArray, MethodChannel.Result>? = null
+    private var pendingSave: Pair<() -> InputStream, MethodChannel.Result>? = null
     private var pendingAuth: Pair<Uri, MethodChannel.Result>? = null
     private val authLauncher = AuthTabIntent.registerActivityResultLauncher(this) { outcome ->
         val (completion, reply) = pendingAuth ?: return@registerActivityResultLauncher
@@ -87,17 +89,29 @@ class MainActivity : FlutterFragmentActivity() {
             val name = call.argument<String>("name")
             val mime = call.argument<String>("mime")
             val bytes = call.argument<ByteArray>("bytes")
-            if (name.isNullOrBlank() || mime == null || bytes == null || File(name).name != name) {
+            val source = if (call.method == "saveFile") {
+                runCatching {
+                    call.argument<String>("path")?.let { File(it).canonicalFile }
+                        ?.takeIf { it.path.startsWith(cacheDir.canonicalPath + File.separator) && it.isFile }
+                }.getOrNull()
+            } else null
+            if (name.isNullOrBlank() || mime == null || File(name).name != name ||
+                (if (call.method == "saveFile") source == null else bytes == null)) {
                 result.error("DOCUMENT", "Documento inválido.", null)
                 return@setMethodCallHandler
             }
             when (call.method) {
-                "save" -> {
+                "save", "saveFile" -> {
                     if (pendingSave != null) {
                         result.error("DOCUMENT", "Ya hay un guardado en curso.", null)
                         return@setMethodCallHandler
                     }
-                    pendingSave = bytes to result
+                    val input: () -> InputStream = if (source != null) {
+                        { source.inputStream() }
+                    } else {
+                        { ByteArrayInputStream(requireNotNull(bytes)) }
+                    }
+                    pendingSave = input to result
                     try {
                         startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
@@ -117,7 +131,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val root = File(cacheDir, "pdf").apply { mkdirs() }
                         root.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 86_400_000 }
                             ?.forEach { it.delete() }
-                        val file = File(root, name).apply { writeBytes(bytes) }
+                        val file = File(root, name).apply { writeBytes(requireNotNull(bytes)) }
                         val uri = FileProvider.getUriForFile(this, "$packageName.documents", file)
                         runOnUiThread {
                             try {
@@ -150,7 +164,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != saveRequest) return
-        val (bytes, reply) = pendingSave ?: return
+        val (input, reply) = pendingSave ?: return
         pendingSave = null
         val uri: Uri = data?.data ?: run {
             reply.success(false)
@@ -162,7 +176,9 @@ class MainActivity : FlutterFragmentActivity() {
         }
         worker.execute {
             try {
-                requireNotNull(contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
+                requireNotNull(contentResolver.openOutputStream(uri, "wt")).use { output ->
+                    input().use { it.copyTo(output, bufferSize = 64 * 1024) }
+                }
                 runOnUiThread { reply.success(true) }
             } catch (_: Exception) {
                 runOnUiThread { reply.error("DOCUMENT", "No se pudo guardar el documento.", null) }

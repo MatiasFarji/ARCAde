@@ -1,6 +1,6 @@
 import 'package:billing_domain/billing_domain.dart';
 
-enum TemplateKind { invoice, email, whatsapp }
+enum TemplateKind { invoice, email, whatsapp, exportCsv, exportXml, exportJson }
 
 const defaultEmailTemplateId = '00000000-0000-7000-8000-000000000001';
 
@@ -9,11 +9,14 @@ const defaultWhatsAppTemplateId = '00000000-0000-7000-8000-000000000002';
 String? defaultTemplateId(TemplateKind kind) => switch (kind) {
   TemplateKind.email => defaultEmailTemplateId,
   TemplateKind.whatsapp => defaultWhatsAppTemplateId,
+  TemplateKind.exportCsv => '00000000-0000-7000-8000-000000000003',
+  TemplateKind.exportXml => '00000000-0000-7000-8000-000000000004',
+  TemplateKind.exportJson => '00000000-0000-7000-8000-000000000005',
   TemplateKind.invoice => null,
 };
 
 bool isDefaultTemplate(String id) =>
-    id == defaultEmailTemplateId || id == defaultWhatsAppTemplateId;
+    TemplateKind.values.any((kind) => defaultTemplateId(kind) == id);
 
 typedef DocumentTemplate = ({
   String id,
@@ -51,7 +54,10 @@ List<DocumentTemplate> templatesForKind(
   final templates = saved.where((template) => template.kind == kind).toList()
     ..sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
   final id = defaultTemplateId(kind);
-  if (id == null) return templates;
+  if (id == null ||
+      (kind != TemplateKind.email && kind != TemplateKind.whatsapp)) {
+    return templates;
+  }
   final preferred = templates.indexWhere((template) => template.id == id);
   return [
     preferred < 0

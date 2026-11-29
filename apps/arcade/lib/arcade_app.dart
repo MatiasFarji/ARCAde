@@ -29,6 +29,9 @@ import 'template_catalog.dart';
 import 'draft_editor.dart';
 import 'invoice_c_dialog.dart';
 import 'invoice_index.dart';
+import 'invoice_export.dart';
+import 'invoice_export_dialog.dart';
+import 'platforms/export_file.dart';
 import 'invoice_issuance.dart';
 import 'invoice_pdf.dart';
 import 'invoice_pdf_preview.dart';
@@ -2544,9 +2547,106 @@ class _WorkspaceState extends State<_Workspace> {
               ),
             ),
           ),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.download_outlined),
+          label: const UiText('Exportar'),
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (_) => InvoiceExportCatalog(
+              workspace: _canEdit ? _templateWorkspace : null,
+              cachedTemplates: _startupProfile?.templates,
+              invoices: _startupProfile?.invoices ?? _issued,
+              onChanged: () => unawaited(_syncNow()),
+            ),
+          ),
+        ),
       ],
     ),
   );
+
+  bool _exportingInvoices = false;
+
+  bool get _canExportPdf =>
+      !kIsWeb &&
+      _startupProfile == null &&
+      !_demo &&
+      _connection.allowsEdits &&
+      !_profileRequired &&
+      widget.workspace != null;
+
+  Stream<({String name, Uint8List bytes})> _exportPdfs(
+    Workspace workspace,
+    List<IssuedInvoice> invoices,
+  ) async* {
+    for (final invoice in invoices) {
+      final id = invoice.id;
+      yield (
+        name: invoicePdfFilename(
+          issuer: taxIdDigits(id.issuer),
+          documentType: id.documentType,
+          pointOfSale: id.pointOfSale,
+          number: id.number,
+        ),
+        bytes: await workspace.invoicePdf(invoice),
+      );
+    }
+  }
+
+  Future<void> _exportInvoices(
+    InvoiceExportFormat format,
+    InvoiceExportDestination destination,
+    List<IssuedInvoice> invoices,
+  ) async {
+    if (_exportingInvoices) return;
+    final workspace = widget.workspace;
+    final templates = _startupProfile?.templates;
+    final templateWorkspace = _templateWorkspace;
+    setState(() => _exportingInvoices = true);
+    try {
+      if (format == InvoiceExportFormat.pdf) {
+        if (_canExportPdf &&
+            await saveInvoiceExport(
+              format,
+              pdfs: _exportPdfs(workspace!, invoices),
+            ) &&
+            mounted) {
+          _notice('Exportación guardada.');
+        }
+        return;
+      }
+      final saved = await (templates ?? templateWorkspace?.templates()) ?? [];
+      if (!mounted) return;
+      final template = activeInvoiceExportTemplate(format, saved);
+      final text = invoiceExportText(
+        format,
+        InvoiceExportTemplate.decode(template.body)!,
+        invoices,
+        destination: destination,
+      );
+      if (destination == InvoiceExportDestination.clipboard) {
+        final parts = invoiceClipboardParts(text).toList();
+        if (parts.length == 1 && !kIsWeb) {
+          try {
+            await Clipboard.setData(ClipboardData(text: parts.single));
+            if (mounted) _notice('Copiado al portapapeles.');
+          } catch (_) {
+            if (mounted) _notice('No se pudo copiar al portapapeles.');
+          }
+        } else {
+          await showInvoiceClipboardParts(context, parts);
+        }
+      } else if (await saveInvoiceExport(format, text: text) && mounted) {
+        _notice('Exportación guardada.');
+      }
+    } on WorkspaceFailure catch (failure) {
+      if (mounted) _notice(failure.message);
+    } catch (error) {
+      _diagnostics.record('Exportación: falló (${error.runtimeType}).');
+      if (mounted) _notice('No se pudo exportar los comprobantes.');
+    } finally {
+      if (mounted) setState(() => _exportingInvoices = false);
+    }
+  }
 
   bool _openingInvoicePdf = false;
 
@@ -3420,6 +3520,9 @@ class _WorkspaceState extends State<_Workspace> {
                     !_whatsappBusy
                 ? _offerInvoiceWhatsApp
                 : null,
+            onExport: _exportInvoices,
+            exporting: _exportingInvoices,
+            canExportPdf: _canExportPdf,
             onPdf:
                 _startupProfile == null &&
                     !_demo &&

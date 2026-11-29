@@ -93,21 +93,27 @@ void main() {
   );
 
   test(
-    'reports the Android certificate validation stage without material',
+    'returns no certificate status when Android rejects validation',
     () async {
       const channel = MethodChannel('arcade/android_crypto');
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var validations = 0;
       messenger.setMockMethodCallHandler(channel, (call) async {
+        validations++;
         expect(call.method, 'validate');
-        return {
-          'failureStage': 'chain',
-          'failureType': 'CertPathBuilderException',
-        };
+        expect(call.arguments, {
+          'key': 'clave de prueba',
+          'csr': 'solicitud de prueba',
+          'pem': 'certificado de prueba',
+          'authority': 'autoridad de prueba',
+          'cuit': _cuit,
+          'passphrase': _testPassword,
+        });
+        return null;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-      final trace = <String>[];
-      final crypto = AndroidCertificateCrypto(trace: trace.add);
+      const crypto = AndroidCertificateCrypto();
       expect(
         await crypto.validate(
           key: 'clave de prueba',
@@ -119,9 +125,7 @@ void main() {
         ),
         isNull,
       );
-      expect(trace, [
-        'ARCA Android: falló la validación en cadena de confianza (CertPathBuilderException).',
-      ]);
+      expect(validations, 1);
     },
   );
 

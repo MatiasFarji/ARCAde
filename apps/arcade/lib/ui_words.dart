@@ -4,6 +4,32 @@ import 'package:material_ui/material_ui.dart';
 // UI strings share one table. Fiscal and PDF templates keep their own wording.
 const _translations = <String, Map<String, String>>{
   'en': {
+    'Exportar': 'Export',
+    'Exportar comprobantes': 'Export invoices',
+    'Seleccioná los comprobantes para exportar.': 'Select invoices to export.',
+    'Exportar como archivo': 'Export to file',
+    'Copiar al portapapeles': 'Copy to clipboard',
+    'Copiado al portapapeles.': 'Copied to clipboard.',
+    'No se pudo copiar al portapapeles.': 'Could not copy to the clipboard.',
+    'Pegá las partes en orden, sin agregar separadores.':
+        'Paste the parts in order without adding separators.',
+    'Exportación guardada.': 'Export saved.',
+    'No se pudo exportar los comprobantes.': 'Could not export invoices.',
+    'Predeterminada': 'Default',
+    'Usar como predeterminada': 'Set as default',
+    'Incluir campo': 'Include field',
+    'Seleccioná al menos un campo.': 'Select at least one field.',
+    'Incluir cabeceras': 'Include headers',
+    'Vista previa': 'Preview',
+    'Copiar': 'Copy',
+    'Vista previa de exportación': 'Export preview',
+    'Todavía no hay comprobantes para la vista previa.':
+        'There are no invoices to preview yet.',
+    'No se pudo cargar el comprobante para la vista previa.':
+        'Could not load the invoice for the preview.',
+    'Usá nombres XML válidos y distintos para las etiquetas.':
+        'Use valid, unique XML tag names.',
+    'Usá nombres distintos para cada campo.': 'Use unique names for each field.',
     'Actualizaciones': 'Updates',
     'Actualización obligatoria': 'Required update',
     'Actualización disponible': 'Update available',
@@ -564,6 +590,7 @@ String uiWords(BuildContext context, String value) {
 
 const _englishPrefixes = [
   ('Eliminar ', 'Delete '),
+  ('Copiar parte ', 'Copy part '),
   ('Opciones de ', 'Options for '),
   ('Página ', 'Page '),
   (

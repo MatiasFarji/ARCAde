@@ -6,8 +6,15 @@ import 'package:material_ui/material_ui.dart';
 import 'ui_words.dart';
 
 import 'invoice_index.dart';
+import 'invoice_export.dart';
 import 'record_card.dart';
 import 'workspace.dart';
+
+typedef _ExportInvoices = Future<void> Function(
+  InvoiceExportFormat format,
+  InvoiceExportDestination destination,
+  List<IssuedInvoice> invoices,
+);
 
 class InvoiceSearch extends StatelessWidget {
   const InvoiceSearch({
@@ -17,6 +24,9 @@ class InvoiceSearch extends StatelessWidget {
     this.onPdf,
     this.onEmail,
     this.onWhatsApp,
+    this.onExport,
+    this.canExportPdf = false,
+    this.exporting = false,
     this.onCreditNote,
     this.credits,
   });
@@ -26,6 +36,9 @@ class InvoiceSearch extends StatelessWidget {
   final ValueChanged<IssuedInvoice>? onPdf;
   final Future<void> Function(List<IssuedInvoice>)? onEmail;
   final Future<void> Function(List<IssuedInvoice>)? onWhatsApp;
+  final _ExportInvoices? onExport;
+  final bool canExportPdf;
+  final bool exporting;
   final ValueChanged<IssuedInvoice>? onCreditNote;
   final Future<CreditBalanceSnapshot>? credits;
 
@@ -65,6 +78,9 @@ class InvoiceSearch extends StatelessWidget {
               onPdf: onPdf,
               onEmail: onEmail,
               onWhatsApp: onWhatsApp,
+              onExport: onExport,
+              canExportPdf: canExportPdf,
+              exporting: exporting,
               onCreditNote: onCreditNote,
               credits: credits,
             );
@@ -88,6 +104,9 @@ class _InvoicePages extends StatefulWidget {
     this.onPdf,
     this.onEmail,
     this.onWhatsApp,
+    this.onExport,
+    this.canExportPdf = false,
+    this.exporting = false,
     this.onCreditNote,
     this.credits,
   });
@@ -98,6 +117,9 @@ class _InvoicePages extends StatefulWidget {
   final ValueChanged<IssuedInvoice>? onPdf;
   final Future<void> Function(List<IssuedInvoice>)? onEmail;
   final Future<void> Function(List<IssuedInvoice>)? onWhatsApp;
+  final _ExportInvoices? onExport;
+  final bool canExportPdf;
+  final bool exporting;
   final ValueChanged<IssuedInvoice>? onCreditNote;
   final Future<CreditBalanceSnapshot>? credits;
 
@@ -105,7 +127,7 @@ class _InvoicePages extends StatefulWidget {
   State<_InvoicePages> createState() => _InvoicePagesState();
 }
 
-enum _SendVia { email, whatsapp }
+enum _SendVia { email, whatsapp, export }
 
 class _InvoicePagesState extends State<_InvoicePages> {
   final _cursors = [0];
@@ -114,6 +136,8 @@ class _InvoicePagesState extends State<_InvoicePages> {
   bool _ascending = false;
   var _filter = InvoiceFilter();
   _SendVia? _sendVia;
+  InvoiceExportFormat? _exportFormat;
+  var _exportDestination = InvoiceExportDestination.file;
   final _sendSelection = <String, IssuedInvoice>{};
   Object? _selectionRequest;
   bool _allMatchesSelected = false;
@@ -125,21 +149,75 @@ class _InvoicePagesState extends State<_InvoicePages> {
       !invoice.simulated &&
       const {1, 3, 6, 8, 11, 13}.contains(invoice.id.documentType);
 
-  Future<void> Function(List<IssuedInvoice>)? _sender(_SendVia via) =>
-      via == _SendVia.email ? widget.onEmail : widget.onWhatsApp;
+  bool _canSelect(IssuedInvoice invoice) =>
+      (_sendVia == _SendVia.export &&
+          _exportFormat != InvoiceExportFormat.pdf) ||
+      _hasFiscalPdf(invoice);
+
+  bool _actionAvailable(_SendVia via) => switch (via) {
+    _SendVia.email => widget.onEmail != null,
+    _SendVia.whatsapp => widget.onWhatsApp != null,
+    _SendVia.export =>
+      widget.onExport != null &&
+          (_exportFormat != InvoiceExportFormat.pdf || widget.canExportPdf),
+  };
 
   Future<void> _confirmSend() async {
     final via = _sendVia;
+    final format = _exportFormat;
     if (via == null || _sendSelection.isEmpty || _selectionBusy) return;
-    final send = _sender(via);
-    if (send == null) return;
     final selected = _sendSelection.values.toList();
+    final exportDestination = _exportDestination;
     setState(_clearSendSelection);
-    await send(selected);
+    switch (via) {
+      case _SendVia.email:
+        await widget.onEmail?.call(selected);
+      case _SendVia.whatsapp:
+        await widget.onWhatsApp?.call(selected);
+      case _SendVia.export:
+        await widget.onExport?.call(format!, exportDestination, selected);
+    }
+  }
+
+  Future<void> _selectExport(InvoiceExportFormat format) async {
+    final destination = format == InvoiceExportFormat.pdf
+        ? InvoiceExportDestination.file
+        : await showDialog<InvoiceExportDestination>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: Text(format.label),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const UiText('Cancelar'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(
+                    context,
+                    InvoiceExportDestination.clipboard,
+                  ),
+                  child: const UiText('Copiar al portapapeles'),
+                ),
+                FilledButton(
+                  onPressed: () =>
+                      Navigator.pop(context, InvoiceExportDestination.file),
+                  child: const UiText('Exportar como archivo'),
+                ),
+              ],
+            ),
+          );
+    if (!mounted || destination == null) return;
+    setState(() {
+      _clearSendSelection();
+      _sendVia = _SendVia.export;
+      _exportFormat = format;
+      _exportDestination = destination;
+    });
   }
 
   void _clearSendSelection() {
     _sendVia = null;
+    _exportFormat = null;
     _resetSelectedInvoices();
   }
 
@@ -176,7 +254,7 @@ class _InvoicePagesState extends State<_InvoicePages> {
             ? visiblePage
             : await index.page(filter, cursor: cursor);
         if (!mounted || _selectionRequest != request) return;
-        for (final invoice in page.invoices.where(_hasFiscalPdf)) {
+        for (final invoice in page.invoices.where(_canSelect)) {
           matches[invoice.key] = invoice;
         }
         cursor = page.nextCursor;
@@ -205,7 +283,7 @@ class _InvoicePagesState extends State<_InvoicePages> {
   @override
   void didUpdateWidget(covariant _InvoicePages oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_sendVia case final via? when _sender(via) == null) {
+    if (_sendVia case final via? when !_actionAvailable(via)) {
       _clearSendSelection();
     }
     if (identical(oldWidget.index, widget.index)) return;
@@ -274,7 +352,8 @@ class _InvoicePagesState extends State<_InvoicePages> {
           ),
         ),
       Center(child: widget.refreshButton),
-      if (widget.refreshing) const LinearProgressIndicator(),
+      if (widget.refreshing || widget.exporting)
+        const LinearProgressIndicator(),
       Row(
         children: [
           Expanded(
@@ -299,13 +378,36 @@ class _InvoicePagesState extends State<_InvoicePages> {
               'Enviar comprobantes por WhatsApp',
               Icons.chat_outlined,
             ),
+          if (widget.onExport != null)
+            PopupMenuButton<InvoiceExportFormat>(
+              tooltip: uiWords(context, 'Exportar comprobantes'),
+              icon: const Icon(Icons.download_outlined),
+              enabled: !widget.exporting,
+              onSelected: _selectExport,
+              itemBuilder: (context) => [
+                for (final format in InvoiceExportFormat.values)
+                  PopupMenuItem(
+                    value: format,
+                    enabled:
+                        format != InvoiceExportFormat.pdf ||
+                        widget.canExportPdf,
+                    child: Text(format.label),
+                  ),
+              ],
+            ),
         ],
       ),
       if (_sendVia != null) ...[
         const SizedBox(height: 8),
+        if (_exportFormat case final format?) Text(format.label),
         Text(
           _sendSelection.isEmpty
-              ? uiWords(context, 'Seleccioná los comprobantes para enviar.')
+              ? uiWords(
+                  context,
+                  _sendVia == _SendVia.export
+                      ? 'Seleccioná los comprobantes para exportar.'
+                      : 'Seleccioná los comprobantes para enviar.',
+                )
               : '${uiWords(context, 'Comprobantes seleccionados')}: ${_sendSelection.length}',
         ),
         Wrap(
@@ -414,7 +516,7 @@ class _InvoicePagesState extends State<_InvoicePages> {
           final page = snapshot.requireData;
           final selectable = _sendVia == null
               ? const <IssuedInvoice>[]
-              : page.invoices.where(_hasFiscalPdf).toList();
+              : page.invoices.where(_canSelect).toList();
           final selectedOnPage = selectable
               .where((invoice) => _sendSelection.containsKey(invoice.key))
               .length;
@@ -460,7 +562,7 @@ class _InvoicePagesState extends State<_InvoicePages> {
                   RecordCard(
                     key: ValueKey(invoice.key),
                     child: ListTile(
-                      leading: _sendVia != null && _hasFiscalPdf(invoice)
+                      leading: _sendVia != null && _canSelect(invoice)
                           ? Checkbox(
                               value: _sendSelection.containsKey(invoice.key),
                               onChanged: _selectionBusy

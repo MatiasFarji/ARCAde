@@ -10,6 +10,14 @@ final class AndroidDocuments {
   static Future<bool> save(String name, String mime, Uint8List bytes) =>
       _send('save', name, mime, bytes);
 
+  static Future<bool> saveFile(String name, String mime, String path) async =>
+      await _channel.invokeMethod<bool>('saveFile', {
+        'name': name,
+        'mime': mime,
+        'path': path,
+      }) ??
+      false;
+
   static Future<bool> openPdf(String name, Uint8List bytes) =>
       _send('open', name, 'application/pdf', bytes);
 
