@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../workspace.dart';
 import '../email_templates.dart';
 import 'csv_schema.dart';
+import 'workspace_migrations.dart';
 import 'catalog_record.dart';
 import 'catalog_sync.dart';
 import 'billing_statistics_csv.dart';
@@ -21,7 +22,7 @@ final class CsvWorkspace implements DraftRepository {
   CsvWorkspace(this.root);
 
   final Directory root;
-  static final _codec = Csv(fieldDelimiter: ',', dynamicTyping: false);
+  static final _codec = Csv(fieldDelimiter: ',', dynamicTyping: false, autoDetect: false);
   static const _uuid = Uuid();
   static const _headers = {...tableHeaders, 'pending_changes': pendingHeader};
   static final _committedName = RegExp(r'^snapshot_[0-9]{12}$');
@@ -1033,7 +1034,7 @@ final class CsvWorkspace implements DraftRepository {
     final metadata = await _readMetadata(active);
     final version = metadata['schema_version'];
     if (version != workspaceSchemaVersion) {
-      throw const FormatException('Versión de CSV no compatible.');
+      return _migrateSnapshot(active, metadata, version);
     }
     final rows = <String, List<List<String>>>{};
     for (final entry in _headers.entries) {
@@ -1062,6 +1063,40 @@ final class CsvWorkspace implements DraftRepository {
       rows,
       _catalogConflicts(metadata),
     );
+  }
+
+  Future<_Snapshot> _migrateSnapshot(
+    Directory active,
+    Map<String, dynamic> metadata,
+    Object? version,
+  ) async {
+    final generation = int.parse(p.basename(active.path).substring(9)) + 1;
+    final deviceId = metadata['device_id'];
+    try {
+      if (deviceId is! String || deviceId.isEmpty) {
+        throw const FormatException('Identificador local inválido.');
+      }
+      final migrated = await migrateWorkspace(
+        active,
+        version,
+        _catalogConflicts(metadata),
+        _codec,
+      );
+      await _commit(
+        generation,
+        migrated.rows,
+        deviceId,
+        conflicts: migrated.conflicts,
+      );
+      return _Snapshot(generation, deviceId, migrated.rows, migrated.conflicts);
+    } on WorkspaceFailure {
+      rethrow;
+    } catch (_) {
+      throw const WorkspaceFailure(
+        'No se pudo migrar la copia local. Revisá su formato o el almacenamiento disponible. '
+        'Se conservaron los datos originales.',
+      );
+    }
   }
 
   Future<List<Directory>> _snapshots() async {

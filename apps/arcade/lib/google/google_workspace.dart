@@ -945,7 +945,9 @@ final class GoogleWorkspace
           if (boundFolder != null) {
             await _retireLocalProfile(session, cuit, root);
           }
-          await local.initialize();
+        }
+        await local.initialize();
+        if (boundFolder != profile.folder) {
           await binding.writeAsString(profile.folder, flush: true);
         }
         _forgetProfile();

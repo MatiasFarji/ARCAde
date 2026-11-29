@@ -1,8 +1,8 @@
 import 'dart:convert';
 
 import '../workspace.dart';
-import 'csv_schema.dart';
 
+final _legacyProductFile = RegExp(r'^[0-9]+\.json$');
 final _taxId = RegExp(r'^[0-9]{11}$');
 final catalogRecordFile = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.json$',
@@ -10,6 +10,7 @@ final catalogRecordFile = RegExp(
 
 bool isCatalogRecordFile(String table, String name) =>
     catalogRecordFile.hasMatch(name) ||
+    (table == 'products' && _legacyProductFile.hasMatch(name)) ||
     (table == 'clients' &&
         name.endsWith('.json') &&
         _taxId.hasMatch(name.substring(0, name.length - 5)));

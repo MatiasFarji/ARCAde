@@ -431,6 +431,174 @@ void main() {
     );
   });
 
+  test('migrates schema 1 through all four steps in one snapshot', () async {
+    final root = await Directory.systemTemp.createTemp('arcade-migrate-');
+    addTearDown(() => root.delete(recursive: true));
+    final legacy = await _legacySnapshot(root, 1);
+    await File(p.join(legacy.path, 'clients.csv'))
+        .writeAsString('id,name\n20100000017,Cliente');
+    await File(p.join(legacy.path, 'products.csv'))
+        .writeAsString('id,name,unit_price_ars\n42,Producto,3.50');
+    await _writeLegacyCsv(
+      legacy,
+      'invoices',
+      tableHeaders['invoices']!.take(7).toList(),
+      [
+        [
+          'draft-1',
+          '20100000017',
+          'Cliente',
+          'draft',
+          'ARS',
+          '3.50',
+          '2026-11-01',
+        ],
+      ],
+    );
+    await _writeLegacyCsv(
+      legacy,
+      'invoice_items',
+      tableHeaders['invoice_items']!.take(6).toList(),
+      [
+        ['line-1', 'draft-1', 'Producto', '1.000', '3.50', '3.50'],
+      ],
+    );
+    await _writeLegacyCsv(legacy, 'pending_changes', pendingHeader, [
+      [
+        'op',
+        'device',
+        'clients',
+        '20100000017',
+        'alta',
+        '',
+        '{"id":"20100000017","name":"Cliente"}',
+        '2026-11-01',
+        'pending',
+        '0',
+        '',
+      ],
+    ]);
+
+    final workspace = CsvWorkspace(root);
+    expect((await workspace.clients()).single.taxId, '20100000017');
+    expect((await workspace.products()).single.id, '42');
+    final draft = (await workspace.list()).single;
+    expect(draft.client.id, '20100000017');
+    expect(draft.items.single.description, 'Producto');
+    expect(await workspace.pendingCount(), 1);
+    expect(await _schemaAt(root, 1), 1);
+    expect(await _schemaAt(root, 2), 5);
+    expect((await CsvWorkspace(root).clients()).single.name, 'Cliente');
+    expect(
+      await Directory(p.join(root.path, 'snapshot_000000000003')).exists(),
+      isFalse,
+    );
+  });
+
+  test('keeps schema 1 unchanged when a client has no tax identity', () async {
+    final root = await Directory.systemTemp.createTemp('arcade-migrate-');
+    addTearDown(() => root.delete(recursive: true));
+    final legacy = await _legacySnapshot(root, 1);
+    final clients = File(p.join(legacy.path, 'clients.csv'));
+    const contents = 'id,name\nb2843e56-b19a-4d60-86e5-45887036acd3,Cliente';
+    await clients.writeAsString(contents);
+    await expectLater(
+      CsvWorkspace(root).initialize(),
+      throwsA(
+        isA<WorkspaceFailure>().having(
+          (error) => error.message,
+          'message',
+          contains('carece de CUIT/CUIL'),
+        ),
+      ),
+    );
+    expect(await clients.readAsString(), contents);
+    expect(await _schemaAt(root, 1), 1);
+    expect(
+      await Directory(p.join(root.path, 'snapshot_000000000002')).exists(),
+      isFalse,
+    );
+  });
+
+  for (final version in [2, 3, 4]) {
+    test('migrates schema $version CSV catalogs', () async {
+      final root = await Directory.systemTemp.createTemp('arcade-migrate-');
+      addTearDown(() => root.delete(recursive: true));
+      final legacy = await _legacySnapshot(root, version);
+      final header = tableHeaders['clients']!
+          .take(version == 4 ? 7 : 4)
+          .toList();
+      await _writeLegacyCsv(legacy, 'clients', header, [
+        [
+          '20100000017',
+          'Cliente',
+          '20100000017',
+          '',
+          if (version == 4) ...['', '', ''],
+        ],
+      ]);
+      final workspace = CsvWorkspace(root);
+      await workspace.initialize();
+      expect((await workspace.clients()).single.name, 'Cliente');
+      expect(await _schemaAt(root, 2), 5);
+    });
+  }
+
+  test(
+    'migrates schema 4 JSON client groups and stops on ambiguous paths',
+    () async {
+      final root = await Directory.systemTemp.createTemp('arcade-migrate-');
+      addTearDown(() => root.delete(recursive: true));
+      final legacy = await _legacySnapshot(root, 4);
+      for (final table in catalogTables) {
+        await File(p.join(legacy.path, '$table.csv')).delete();
+        await File(p.join(legacy.path, '$table.json')).writeAsString('[]');
+      }
+      final clients = File(p.join(legacy.path, 'clients.json'));
+      final records = [
+        {
+          'id': 'group-1',
+          'group': ['Salud'],
+        },
+        {
+          'tax_id': '20100000017',
+          'name': 'Cliente',
+          'group': ['Salud'],
+        },
+      ];
+      final ambiguous = jsonEncode([
+        ...records,
+        {
+          'id': 'group-2',
+          'group': ['Salud'],
+        },
+      ]);
+      await clients.writeAsString(ambiguous);
+      final workspace = CsvWorkspace(root);
+      await expectLater(
+        workspace.initialize(),
+        throwsA(
+          isA<WorkspaceFailure>().having(
+            (e) => e.message,
+            'message',
+            contains('misma ruta'),
+          ),
+        ),
+      );
+      expect(await clients.readAsString(), ambiguous);
+      expect(await _schemaAt(root, 1), 4);
+      expect(
+        await Directory(p.join(root.path, 'snapshot_000000000002')).exists(),
+        isFalse,
+      );
+
+      await clients.writeAsString(jsonEncode(records));
+      await workspace.initialize();
+      expect((await workspace.clients()).single.group, ['Salud']);
+      expect(await _schemaAt(root, 2), 5);
+    },
+  );
+
   test('rejects a legacy snapshot without overwriting it', () async {
     final root = await Directory.systemTemp.createTemp('arcade-csv-');
     addTearDown(() => root.delete(recursive: true));
@@ -439,7 +607,10 @@ void main() {
     final metadata = File(p.join(snapshot.path, 'metadata.json'));
     final old = jsonEncode({'schema_version': 1, 'device_id': 'client-device'});
     await metadata.writeAsString(old);
-    await expectLater(CsvWorkspace(root).initialize(), throwsFormatException);
+    await expectLater(
+      CsvWorkspace(root).initialize(),
+      throwsA(isA<WorkspaceFailure>()),
+    );
     expect(await metadata.readAsString(), old);
   });
 
@@ -459,4 +630,47 @@ void main() {
       isFalse,
     );
   });
+}
+
+Future<Directory> _legacySnapshot(Directory root, int version) async {
+  final directory = await Directory(p.join(root.path, 'snapshot_000000000001'))
+      .create();
+  await File(p.join(directory.path, 'metadata.json')).writeAsString(
+    jsonEncode({'schema_version': version, 'device_id': 'device'}),
+  );
+  final headers = {
+    'clients': version == 1
+        ? ['id', 'name']
+        : tableHeaders['clients']!.take(version == 4 ? 7 : 4).toList(),
+    'products': version == 1
+        ? ['id', 'name', 'unit_price_ars']
+        : tableHeaders['products']!.take(4).toList(),
+    'templates': tableHeaders['templates']!.take(version == 1 ? 4 : 6).toList(),
+    'invoices': tableHeaders['invoices']!
+        .take([7, 17, 18, 19][version - 1])
+        .toList(),
+    'invoice_items': tableHeaders['invoice_items']!
+        .take(version == 1 ? 6 : 8)
+        .toList(),
+    'pending_changes': pendingHeader,
+  };
+  for (final entry in headers.entries) {
+    await _writeLegacyCsv(directory, entry.key, entry.value, []);
+  }
+  return directory;
+}
+
+Future<void> _writeLegacyCsv(
+  Directory directory,
+  String table,
+  List<String> header,
+  List<List<String>> rows,
+) =>
+    File(p.join(directory.path, '$table.csv'))
+        .writeAsString(Csv().encode([header, ...rows]));
+
+Future<Object?> _schemaAt(Directory root, int generation) async {
+  final suffix = generation.toString().padLeft(12, '0');
+  final metadata = File(p.join(root.path, 'snapshot_$suffix', 'metadata.json'));
+  return (jsonDecode(await metadata.readAsString()) as Map)['schema_version'];
 }

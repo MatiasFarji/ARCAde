@@ -19,7 +19,7 @@ const _invoiceItemHeaders = [
   'subtotal',
 ];
 
-const tableHeaders = <String, List<String>>{
+const workspaceHeadersV5 = <String, List<String>>{
   'templates': [..._templateHeaders, 'logo_hash', 'firma_hash'],
   'clients': [
     'id',
@@ -54,6 +54,8 @@ const tableHeaders = <String, List<String>>{
   ],
   'invoice_items': [..._invoiceItemHeaders, 'product_id', 'sku'],
 };
+
+const tableHeaders = workspaceHeadersV5;
 
 const catalogTables = ['clients', 'products', 'templates'];
 
