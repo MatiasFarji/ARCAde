@@ -17,6 +17,8 @@ import 'package:arcade/storage/catalog_sync.dart';
 import 'package:arcade/invoice_index.dart';
 import 'package:arcade/invoice_search.dart';
 import 'package:arcade/invoice_pdf.dart';
+import 'package:arcade/release_manifest.dart';
+import 'package:arcade/release_updates.dart';
 import 'package:arcade/workspace.dart';
 import 'package:arcade/whatsapp_pairing_dialog.dart';
 import 'package:arcade/workspace_profiles.dart';
@@ -1363,9 +1365,12 @@ void main() {
     expect(workspace.activeProfile, '20100000025');
     expect(workspace.certificateChecks, 2);
     expect(find.text('Nuevo comprobante'), findsOneWidget);
+    expect(find.text('...025'), findsOneWidget);
+    expect(find.text('ARCAde'), findsNothing);
 
     await tester.tap(selector);
     await tester.pumpAndSettle();
+    expect(find.text('20100000025'), findsOneWidget);
     final change = find.text('Cambiar contraseña');
     expect(change, findsNothing);
     final arrow = find.descendant(
@@ -2300,8 +2305,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(workspace.catalogSyncs, 2);
       final success = find.text('Sincronización completada.');
-      expect(success, findsOneWidget);
-      await tester.pump(const Duration(seconds: 2));
       expect(success, findsNothing);
       final amount = find.byWidgetPredicate(
         (widget) => widget is TextField && widget.decoration?.hintText == '30',
@@ -2327,6 +2330,43 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('mantiene visible el final del CUIT en Configuración móvil', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final workspace = _TestProfileWorkspace()
+      ..activeProfile = '20100000025'
+      ..certificate = (cuit: '20100000025', expiresAt: DateTime(2035));
+    final updates = ReleaseUpdates(version: '0.1.9')
+      ..starting = false
+      ..latest = PublishedRelease(ReleaseVersion.parse('0.1.10')!, null);
+    addTearDown(updates.dispose);
+
+    await tester.pumpWidget(
+      ArcadeApp(
+        repository: workspace,
+        workspace: workspace,
+        releaseUpdates: updates,
+        onDemoModeChanged: (_) async {},
+        initialGuide: 'done',
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Configuración').last);
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Actualización disponible'), findsOneWidget);
+    final label = find.text('...025');
+    expect(tester.getSize(label).width, greaterThan(0));
+    expect(tester.getRect(label).width, greaterThan(30));
+    expect(tester.widget<Text>(label).style?.fontSize, 15);
+    expect(tester.widget<Text>(label).style?.fontWeight, FontWeight.w700);
+    expect(tester.widget<Text>(label).overflow, isNot(TextOverflow.ellipsis));
+  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
 
   testWidgets('ajusta los tres rótulos inferiores a una sola línea', (
     tester,

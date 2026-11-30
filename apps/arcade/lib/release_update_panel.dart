@@ -6,20 +6,32 @@ import 'release_updates.dart';
 import 'ui_words.dart';
 
 class ReleaseUpdateAction extends StatelessWidget {
-  const ReleaseUpdateAction(this.updates, {super.key});
+  const ReleaseUpdateAction(this.updates, {super.key, this.compact = false});
 
   final ReleaseUpdates updates;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final installed = updates.installed;
     final release = updates.latest;
     if (installed == null) return const SizedBox.shrink();
-    final version = Text('v$installed');
+    final version = Text(
+      'v$installed',
+      style: Theme.of(context).textTheme.bodySmall,
+      maxLines: 1,
+      softWrap: false,
+    );
+    final label = compact
+        ? ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 56),
+            child: FittedBox(fit: BoxFit.scaleDown, child: version),
+          )
+        : version;
     if (release == null)
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Center(child: version),
+        child: Center(child: label),
       );
     return Tooltip(
       message: uiWords(context, 'Actualización disponible'),
@@ -27,7 +39,7 @@ class ReleaseUpdateAction extends StatelessWidget {
         onPressed: () => _openRelease(context, release),
         icon: const Icon(Icons.sync, size: 18),
         iconAlignment: IconAlignment.end,
-        label: version,
+        label: label,
         style: TextButton.styleFrom(
           padding: const EdgeInsets.symmetric(horizontal: 6),
         ),

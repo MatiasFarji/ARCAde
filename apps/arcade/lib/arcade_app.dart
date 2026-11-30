@@ -522,7 +522,6 @@ class _WorkspaceState extends State<_Workspace> {
   Future<void>? _syncSettingsWrite;
   Future<void>? _syncJob;
   String? _syncMessage;
-  Timer? _syncMessageTimer;
   final _catalogConflicts = ValueNotifier<List<CatalogConflict>>(const []);
 
   CatalogConflictWorkspace? get _catalogConflictWorkspace {
@@ -914,29 +913,49 @@ class _WorkspaceState extends State<_Workspace> {
                   }
                 },
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (_switchingProfile || _checkingArcaCertificate)
-                  const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      semanticsLabel: 'Cambiando de perfil',
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                return Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (constraints.maxWidth >= 76) ...[
+                      if (_switchingProfile || _checkingArcaCertificate)
+                        const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            semanticsLabel: 'Cambiando de perfil',
+                          ),
+                        )
+                      else
+                        const Icon(Icons.manage_accounts_outlined, size: 18),
+                      const SizedBox(width: 4),
+                    ],
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: UiText(
+                          switch (active) {
+                            final cuit? =>
+                              '...${cuit.substring(cuit.length > 3 ? cuit.length - 3 : 0)}',
+                            null => 'Perfiles',
+                          },
+                          maxLines: 1,
+                          softWrap: false,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
                     ),
-                  )
-                else
-                  const Icon(Icons.manage_accounts_outlined),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: UiText(switch (active) {
-                    final cuit? => widget.demoMode ? demoName(cuit) : cuit,
-                    null => 'Perfiles',
-                  }, overflow: TextOverflow.ellipsis),
-                ),
-                const Icon(Icons.arrow_drop_down),
-              ],
+                    if (constraints.maxWidth >= 56)
+                      const Icon(Icons.arrow_drop_down, size: 16),
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -1072,7 +1091,6 @@ class _WorkspaceState extends State<_Workspace> {
   @override
   void dispose() {
     _syncTimer?.cancel();
-    _syncMessageTimer?.cancel();
     _lifecycle.dispose();
     _catalogConflicts.dispose();
     HardwareKeyboard.instance.removeHandler(_keyHandler);
@@ -1398,7 +1416,6 @@ class _WorkspaceState extends State<_Workspace> {
         _profileRequired ||
         !_connection.allowsEdits)
       return;
-    _syncMessageTimer?.cancel();
     setState(() {
       _syncInterval = interval;
       _syncMessage = null;
@@ -1463,7 +1480,6 @@ class _WorkspaceState extends State<_Workspace> {
     final profile = _profiles?.activeProfile;
     final account = _connection.account;
     final job = _performSync(workspace, profile, account);
-    _syncMessageTimer?.cancel();
     setState(() {
       _syncJob = job;
       _syncMessage = null;
@@ -1573,13 +1589,8 @@ class _WorkspaceState extends State<_Workspace> {
         _reloadLocal();
         _products = _track(workspace.products());
         if (index != null) _issued = Future.value(index);
-        _syncMessage = message;
+        _syncMessage = errors.isEmpty ? null : message;
       });
-      if (errors.isEmpty) {
-        _syncMessageTimer = Timer(const Duration(seconds: 2), () {
-          if (mounted) setState(() => _syncMessage = null);
-        });
-      }
       _diagnostics.record('Drive: $message');
     } finally {
       if (mounted) {
@@ -3881,30 +3892,17 @@ class _WorkspaceState extends State<_Workspace> {
           Scaffold(
             appBar: AppBar(
               titleSpacing: isSettings ? 8 : null,
-              title: _profiles == null
-                  ? const UiText(
-                      'ARCAde',
-                      style: TextStyle(fontWeight: FontWeight.w800),
-                    )
-                  : Row(
-                      children: [
-                        Flexible(
-                          child: KeyedSubtree(
-                            key: _guideTargets[GuideStep.profile],
-                            child: _profileSelector(_profiles!),
-                          ),
-                        ),
-                        if (width >= 530)
-                          const UiText(
-                            'ARCAde',
-                            style: TextStyle(fontWeight: FontWeight.w800),
-                          ),
-                      ],
-                    ),
+              title: switch (_profiles) {
+                final profiles? => KeyedSubtree(
+                  key: _guideTargets[GuideStep.profile],
+                  child: _profileSelector(profiles),
+                ),
+                null => null,
+              },
               actions: [
                 if (isSettings) ...[
                   if (widget.releaseUpdates case final updates?)
-                    ReleaseUpdateAction(updates),
+                    ReleaseUpdateAction(updates, compact: width < 480),
                   PopupMenuButton<String>(
                     tooltip: uiWords(context, 'Idioma'),
                     enabled: !_savingConfiguration,
@@ -3917,7 +3915,16 @@ class _WorkspaceState extends State<_Workspace> {
                     ],
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: _LanguageOption(widget.language, dropdown: true),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 62),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: _LanguageOption(
+                            widget.language,
+                            dropdown: true,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ],
