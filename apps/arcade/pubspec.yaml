@@ -1,7 +1,7 @@
 name: arcade
 description: Base de ARCAde, un facturador argentino multiplataforma.
 publish_to: none
-version: 0.1.9
+version: 0.1.10
 environment:
   sdk: ^3.14.0
 resolution: workspace
