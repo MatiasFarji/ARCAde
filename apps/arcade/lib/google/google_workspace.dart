@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' show PlatformDispatcher;
 
 import 'package:arca_client/arca_client.dart';
 import 'package:billing_domain/billing_domain.dart';
@@ -1063,7 +1062,9 @@ final class GoogleWorkspace
   ) async {
     final launch = launchBrowser;
     final completionLanguage = _demo || showBrowserCompletion
-        ? await loadLanguage(PlatformDispatcher.instance.locale.languageCode)
+        ? await loadLanguage(
+            Platform.environment[interfaceLanguageEnvironment] ?? 'es',
+          )
         : null;
     final ({String accessToken, String refreshToken}) tokens;
     try {

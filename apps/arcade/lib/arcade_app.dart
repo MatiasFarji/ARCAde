@@ -522,6 +522,7 @@ class _WorkspaceState extends State<_Workspace> {
   Future<void>? _syncSettingsWrite;
   Future<void>? _syncJob;
   String? _syncMessage;
+  Timer? _syncMessageTimer;
   final _catalogConflicts = ValueNotifier<List<CatalogConflict>>(const []);
 
   CatalogConflictWorkspace? get _catalogConflictWorkspace {
@@ -791,7 +792,7 @@ class _WorkspaceState extends State<_Workspace> {
       }
       return;
     }
-    _choosingProfile = true;
+    setState(() => _choosingProfile = true);
     var profileChanged = false;
     try {
       if (choice != 'change') {
@@ -858,88 +859,133 @@ class _WorkspaceState extends State<_Workspace> {
     } on WorkspaceFailure catch (error) {
       if (mounted) _notice(error.message);
     } finally {
-      _choosingProfile = false;
-      if (mounted && profileChanged) unawaited(_syncNow());
-      if (mounted && _switchingProfile) {
-        setState(() => _switchingProfile = false);
+      if (mounted) {
+        setState(() {
+          _choosingProfile = false;
+          _switchingProfile = false;
+        });
+        if (profileChanged) unawaited(_syncNow());
       }
     }
   }
 
-  Widget _profileSelector(WorkspaceProfiles profiles) =>
-      PopupMenuButton<String>(
-        tooltip: uiWords(context, 'Cambiar perfil de ARCA'),
-        enabled:
-            !_checking &&
-            !_switchingMode &&
-            !_seedingDemo &&
-            !_choosingProfile &&
-            _connection.status == ConnectionStatus.linked,
-        onSelected: _chooseProfile,
-        itemBuilder: (_) => [
-          for (final (index, cuit) in profiles.profiles.indexed)
-            PopupMenuItem(
-              value: cuit,
-              padding: EdgeInsets.zero,
-              child: ColoredBox(
-                color: index.isEven
-                    ? const Color(0xffe2e2e2)
-                    : const Color(0xfff2f2f2),
-                child: ListTile(
-                  dense: true,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                  title: Text(widget.demoMode ? demoName(cuit) : cuit),
-                  subtitle: widget.demoMode ? Text(cuit) : null,
-                  trailing: profiles.activeProfile == cuit
-                      ? const Icon(Icons.check, size: 18)
-                      : null,
-                ),
-              ),
+  Widget _profileSelector(WorkspaceProfiles profiles) {
+    final active = profiles.activeProfile;
+    final enabled =
+        !_checking &&
+        !_switchingMode &&
+        !_seedingDemo &&
+        !_choosingProfile &&
+        _connection.status == ConnectionStatus.linked;
+    return MenuAnchor(
+      menuChildren: [
+        for (final (index, cuit) in profiles.profiles.indexed)
+          _profileMenuItem(cuit, index, selected: cuit == active),
+        MenuItemButton(
+          onPressed: () => _chooseProfile('new'),
+          child: const UiText('Nuevo perfil'),
+        ),
+        if (_startupPreferences != null &&
+            active != null &&
+            active != _startupPreferences!.defaultProfile)
+          MenuItemButton(
+            onPressed: () => _chooseProfile('default'),
+            child: const UiText('Usar este perfil al abrir'),
+          ),
+        if (profiles.profiles.length > 1) ...[
+          const Divider(height: 8),
+          for (final cuit in profiles.profiles)
+            MenuItemButton(
+              onPressed: () => _chooseProfile('delete:$cuit'),
+              child: UiText('Eliminar $cuit'),
             ),
-          const PopupMenuItem(value: 'new', child: UiText('Nuevo perfil')),
-          if (_startupPreferences != null &&
-              profiles.activeProfile != null &&
-              profiles.activeProfile != _startupPreferences!.defaultProfile)
-            const PopupMenuItem(
-              value: 'default',
-              child: UiText('Usar este perfil al abrir'),
-            ),
-          if (profiles.profiles.length > 1) ...[
-            const PopupMenuDivider(),
-            for (final cuit in profiles.profiles)
-              PopupMenuItem(
-                value: 'delete:$cuit',
-                child: UiText('Eliminar $cuit'),
-              ),
-          ],
         ],
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (_switchingProfile || _checkingArcaCertificate)
-                const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    semanticsLabel: 'Cambiando de perfil',
-                  ),
-                )
-              else
-                const Icon(Icons.manage_accounts_outlined),
-              const SizedBox(width: 4),
-              Flexible(
-                child: UiText(switch (profiles.activeProfile) {
-                  final cuit? => widget.demoMode ? demoName(cuit) : cuit,
-                  null => 'Perfiles',
-                }, overflow: TextOverflow.ellipsis),
-              ),
-              const Icon(Icons.arrow_drop_down),
-            ],
+      ],
+      builder: (context, controller, _) => Tooltip(
+        message: uiWords(context, 'Cambiar perfil de ARCA'),
+        child: InkWell(
+          onTap: !enabled
+              ? null
+              : () {
+                  if (controller.isOpen) {
+                    controller.close();
+                  } else {
+                    controller.open();
+                  }
+                },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_switchingProfile || _checkingArcaCertificate)
+                  const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      semanticsLabel: 'Cambiando de perfil',
+                    ),
+                  )
+                else
+                  const Icon(Icons.manage_accounts_outlined),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: UiText(switch (active) {
+                    final cuit? => widget.demoMode ? demoName(cuit) : cuit,
+                    null => 'Perfiles',
+                  }, overflow: TextOverflow.ellipsis),
+                ),
+                const Icon(Icons.arrow_drop_down),
+              ],
+            ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _profileMenuItem(String cuit, int index, {required bool selected}) {
+    const padding = EdgeInsets.symmetric(horizontal: 12, vertical: 6);
+    final style = ButtonStyle(
+      backgroundColor: WidgetStatePropertyAll(
+        index.isEven ? const Color(0xffe2e2e2) : const Color(0xfff2f2f2),
+      ),
+      padding: const WidgetStatePropertyAll(padding),
+    );
+    final profile = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(widget.demoMode ? demoName(cuit) : cuit),
+        if (widget.demoMode)
+          Text(cuit, style: Theme.of(context).textTheme.bodySmall),
+      ],
+    );
+    if (!selected) {
+      return MenuItemButton(
+        style: style,
+        onPressed: () => _chooseProfile(cuit),
+        child: profile,
       );
+    }
+    return SubmenuButton(
+      style: style,
+      leadingIcon: const Icon(Icons.check, size: 16),
+      trailingIcon: const Icon(Icons.chevron_right, size: 16),
+      menuChildren: [
+        MenuItemButton(
+          style: ButtonStyle(
+            textStyle: WidgetStatePropertyAll(
+              Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+          onPressed: () => _chooseProfile('change'),
+          child: const UiText('Cambiar contraseña'),
+        ),
+      ],
+      child: profile,
+    );
+  }
 
   bool get _hasValidArca =>
       _verifiedArca?.expiresAt.isAfter(DateTime.now()) ?? false;
@@ -1026,6 +1072,7 @@ class _WorkspaceState extends State<_Workspace> {
   @override
   void dispose() {
     _syncTimer?.cancel();
+    _syncMessageTimer?.cancel();
     _lifecycle.dispose();
     _catalogConflicts.dispose();
     HardwareKeyboard.instance.removeHandler(_keyHandler);
@@ -1351,6 +1398,7 @@ class _WorkspaceState extends State<_Workspace> {
         _profileRequired ||
         !_connection.allowsEdits)
       return;
+    _syncMessageTimer?.cancel();
     setState(() {
       _syncInterval = interval;
       _syncMessage = null;
@@ -1415,6 +1463,7 @@ class _WorkspaceState extends State<_Workspace> {
     final profile = _profiles?.activeProfile;
     final account = _connection.account;
     final job = _performSync(workspace, profile, account);
+    _syncMessageTimer?.cancel();
     setState(() {
       _syncJob = job;
       _syncMessage = null;
@@ -1526,6 +1575,11 @@ class _WorkspaceState extends State<_Workspace> {
         if (index != null) _issued = Future.value(index);
         _syncMessage = message;
       });
+      if (errors.isEmpty) {
+        _syncMessageTimer = Timer(const Duration(seconds: 2), () {
+          if (mounted) setState(() => _syncMessage = null);
+        });
+      }
       _diagnostics.record('Drive: $message');
     } finally {
       if (mounted) {
@@ -3809,11 +3863,6 @@ class _WorkspaceState extends State<_Workspace> {
                             ),
                           ),
                         ),
-                      if (widget.releaseUpdates case final updates?
-                          when !isSettings && updates.showNotice) ...[
-                        ReleaseUpdatePanel(updates, notice: true),
-                        const SizedBox(height: 16),
-                      ],
                       _buildSection(),
                     ],
                   ),
@@ -3831,6 +3880,7 @@ class _WorkspaceState extends State<_Workspace> {
         children: [
           Scaffold(
             appBar: AppBar(
+              titleSpacing: isSettings ? 8 : null,
               title: _profiles == null
                   ? const UiText(
                       'ARCAde',
@@ -3852,6 +3902,25 @@ class _WorkspaceState extends State<_Workspace> {
                       ],
                     ),
               actions: [
+                if (isSettings) ...[
+                  if (widget.releaseUpdates case final updates?)
+                    ReleaseUpdateAction(updates),
+                  PopupMenuButton<String>(
+                    tooltip: uiWords(context, 'Idioma'),
+                    enabled: !_savingConfiguration,
+                    initialValue: widget.language,
+                    onSelected: (language) =>
+                        _changePreferences(language: language),
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'es', child: _LanguageOption('es')),
+                      PopupMenuItem(value: 'en', child: _LanguageOption('en')),
+                    ],
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: _LanguageOption(widget.language, dropdown: true),
+                    ),
+                  ),
+                ],
                 if (isSettings)
                   IconButton(
                     tooltip: uiWords(context, 'Guía de inicio'),
@@ -3871,28 +3940,52 @@ class _WorkspaceState extends State<_Workspace> {
                     },
                     icon: const Icon(Icons.help_outline),
                   ),
-                Padding(
-                  padding: const EdgeInsets.only(right: 16),
-                  child: Chip(
-                    avatar: Icon(
-                      (_demo || widget.demoMode)
-                          ? Icons.science_outlined
-                          : Icons.cloud_outlined,
-                      size: 17,
+                if (isSettings && widget.onDemoModeChanged != null)
+                  IconButton(
+                    tooltip: uiWords(
+                      context,
+                      widget.demoMode
+                          ? 'Desactivar modo demo'
+                          : 'Activar modo demo',
                     ),
-                    label: UiText(
-                      (_demo || widget.demoMode)
-                          ? 'Demostración'
-                          : _switchingProfile ||
-                                (_checkingArcaCertificate &&
-                                    _section == _Section.invoices)
-                          ? 'Cargando perfil'
-                          : _checking
-                          ? 'Verificando'
-                          : _connection.status.label,
+                    isSelected: widget.demoMode,
+                    onPressed: _canSwitchMode
+                        ? () => _toggleDemo(!widget.demoMode)
+                        : null,
+                    style: IconButton.styleFrom(
+                      foregroundColor: widget.demoMode
+                          ? Theme.of(context).colorScheme.onPrimaryContainer
+                          : Theme.of(context).colorScheme.onSurfaceVariant,
+                      backgroundColor: widget.demoMode
+                          ? Theme.of(context).colorScheme.primaryContainer
+                          : null,
+                    ),
+                    icon: const Icon(Icons.science_outlined),
+                    selectedIcon: const Icon(Icons.science),
+                  ),
+                if (!isSettings)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 16),
+                    child: Chip(
+                      avatar: Icon(
+                        (_demo || widget.demoMode)
+                            ? Icons.science_outlined
+                            : Icons.cloud_outlined,
+                        size: 17,
+                      ),
+                      label: UiText(
+                        (_demo || widget.demoMode)
+                            ? 'Demostración'
+                            : _switchingProfile ||
+                                  (_checkingArcaCertificate &&
+                                      _section == _Section.invoices)
+                            ? 'Cargando perfil'
+                            : _checking
+                            ? 'Verificando'
+                            : _connection.status.label,
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
             body: content,
@@ -4103,78 +4196,57 @@ class _WorkspaceState extends State<_Workspace> {
         arcaKey: _guideTargets[GuideStep.arca]!,
         overviewKey: _guideTargets[GuideStep.settings]!,
         backupKey: _guideTargets[GuideStep.backup]!,
-        updatePanel: switch (widget.releaseUpdates) {
-          final updates? => ReleaseUpdatePanel(updates),
-          null => null,
-        },
         demo: _demo,
         demoMode: widget.demoMode,
-        modeToggle: widget.onDemoModeChanged == null
-            ? null
-            : SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const UiText('Modo demo'),
-                subtitle: const UiText(
-                  'Usá perfiles, certificados y servicios simulados.',
-                ),
-                value: widget.demoMode,
-                onChanged: _canSwitchMode ? _toggleDemo : null,
-              ),
-        preferences: Column(
-          children: [
-            DropdownButtonFormField<String>(
-              key: ValueKey(widget.language),
-              initialValue: widget.language,
-              decoration: const InputDecoration(label: UiText('Idioma')),
-              items: const [
-                DropdownMenuItem(value: 'es', child: UiText('Español')),
-                DropdownMenuItem(value: 'en', child: UiText('English')),
-              ],
-              onChanged: _savingConfiguration
-                  ? null
-                  : (value) => _changePreferences(language: value),
-            ),
-            if (widget.workspace is ConfigurableWorkspace &&
-                !_profileRequired &&
-                _connection.status == ConnectionStatus.linked)
-              SwitchListTile(
-                title: const UiText('Precio c/IVA'),
-                subtitle: const UiText(
-                  'Preferencia del catálogo. En comprobantes C se usa el precio final ingresado.',
-                ),
-                value: _priceIncludesVat,
-                onChanged: _savingConfiguration
-                    ? null
-                    : (value) => _changePreferences(priceIncludesVat: value),
-              ),
-            if (widget.workspace is ConfigurableWorkspace &&
-                !_profileRequired &&
-                _connection.status == ConnectionStatus.linked)
-              SwitchListTile(
-                title: const UiText('Mostrar SKU como código en comprobantes'),
-                value: _includeSkuOnInvoice,
-                onChanged: _savingConfiguration
-                    ? null
-                    : (value) => _changePreferences(includeSkuOnInvoice: value),
-              ),
-            if (_statisticsWorkspace != null &&
-                !_profileRequired &&
-                _connection.allowsEdits)
-              SwitchListTile(
-                key: _guideTargets[GuideStep.statistics],
-                title: const UiText(
-                  'Utilizar estadísticas para optimizar el uso',
-                ),
-                subtitle: const UiText(
-                  'Sugiere clientes y productos usando el historial de facturación de este perfil.',
-                ),
-                value: _useBillingStatistics,
-                onChanged: _savingConfiguration
-                    ? null
-                    : _changeBillingStatistics,
-              ),
-          ],
-        ),
+        preferences:
+            !_profileRequired &&
+                ((widget.workspace is ConfigurableWorkspace &&
+                        _connection.status == ConnectionStatus.linked) ||
+                    (_statisticsWorkspace != null && _connection.allowsEdits))
+            ? Column(
+                children: [
+                  if (widget.workspace is ConfigurableWorkspace &&
+                      _connection.status == ConnectionStatus.linked)
+                    SwitchListTile(
+                      title: const UiText('Precio c/IVA'),
+                      subtitle: const UiText(
+                        'Preferencia del catálogo. En comprobantes C se usa el precio final ingresado.',
+                      ),
+                      value: _priceIncludesVat,
+                      onChanged: _savingConfiguration
+                          ? null
+                          : (value) =>
+                                _changePreferences(priceIncludesVat: value),
+                    ),
+                  if (widget.workspace is ConfigurableWorkspace &&
+                      _connection.status == ConnectionStatus.linked)
+                    SwitchListTile(
+                      title: const UiText(
+                        'Mostrar SKU como código en comprobantes',
+                      ),
+                      value: _includeSkuOnInvoice,
+                      onChanged: _savingConfiguration
+                          ? null
+                          : (value) =>
+                                _changePreferences(includeSkuOnInvoice: value),
+                    ),
+                  if (_statisticsWorkspace != null && _connection.allowsEdits)
+                    SwitchListTile(
+                      key: _guideTargets[GuideStep.statistics],
+                      title: const UiText(
+                        'Utilizar estadísticas para optimizar el uso',
+                      ),
+                      subtitle: const UiText(
+                        'Sugiere clientes y productos usando el historial de facturación de este perfil.',
+                      ),
+                      value: _useBillingStatistics,
+                      onChanged: _savingConfiguration
+                          ? null
+                          : _changeBillingStatistics,
+                    ),
+                ],
+              )
+            : null,
         syncPanel: _demo || _profileRequired || !_connection.allowsEdits
             ? null
             : _SyncPanel(
@@ -4274,12 +4346,6 @@ class _WorkspaceState extends State<_Workspace> {
             : null,
         arcaCertificate: _arcaCertificate,
         profileRequired: _profileRequired,
-        onChangeProfilePassword:
-            _profiles?.activeProfile != null &&
-                _connection.status == ConnectionStatus.linked &&
-                !_checking
-            ? () => _chooseProfile('change')
-            : null,
         arcadePoint: _configuredArcadePoint,
         onCheckArca: _checkArcaCertificate,
         onConfigureArca: _configureArcaCertificate,
@@ -5380,6 +5446,60 @@ class _Drafts extends StatelessWidget {
   }
 }
 
+class _LanguageOption extends StatelessWidget {
+  const _LanguageOption(this.language, {this.dropdown = false});
+
+  final String language;
+  final bool dropdown;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    spacing: 4,
+    children: [
+      CustomPaint(size: const Size(18, 12), painter: _LanguageFlag(language)),
+      Text(language.toUpperCase()),
+      if (dropdown) const Icon(Icons.arrow_drop_down, size: 16),
+    ],
+  );
+}
+
+class _LanguageFlag extends CustomPainter {
+  const _LanguageFlag(this.language);
+
+  final String language;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint();
+    final english = language == 'en';
+    canvas.drawRect(
+      Offset.zero & size,
+      paint..color = english ? Colors.white : const Color(0xffaa151b),
+    );
+    if (english) {
+      paint.color = const Color(0xffce1126);
+      canvas.drawRect(
+        Rect.fromLTWH(0, size.height * .4, size.width, size.height * .2),
+        paint,
+      );
+      canvas.drawRect(
+        Rect.fromLTWH(size.width * .43, 0, size.width * .14, size.height),
+        paint,
+      );
+    } else {
+      canvas.drawRect(
+        Rect.fromLTWH(0, size.height / 4, size.width, size.height / 2),
+        paint..color = const Color(0xfff1bf00),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _LanguageFlag oldDelegate) =>
+      oldDelegate.language != language;
+}
+
 class _SyncPanel extends StatefulWidget {
   const _SyncPanel({
     super.key,
@@ -5401,21 +5521,29 @@ class _SyncPanel extends StatefulWidget {
 }
 
 class _SyncPanelState extends State<_SyncPanel> {
-  late final _amount = TextEditingController(text: '${widget.interval.amount}');
+  late final _amount = TextEditingController(
+    text: _displayAmount(widget.interval.amount),
+  );
   late var _unit = widget.interval.unit;
+
+  String _displayAmount(int amount) =>
+      amount == defaultSyncInterval.amount ? '' : '$amount';
 
   @override
   void didUpdateWidget(covariant _SyncPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.interval != widget.interval) {
-      final amount = '${widget.interval.amount}';
-      if (_amount.text != amount) _amount.text = amount;
+      if (int.tryParse(_amount.text) != widget.interval.amount) {
+        _amount.text = _displayAmount(widget.interval.amount);
+      }
       _unit = widget.interval.unit;
     }
   }
 
   void _save() {
-    final amount = int.tryParse(_amount.text);
+    final amount = _amount.text.isEmpty
+        ? defaultSyncInterval.amount
+        : int.tryParse(_amount.text);
     if (amount == null || amount < 1) return;
     final interval = (amount: amount, unit: _unit);
     if (interval != widget.interval) widget.onChange(interval);
@@ -5428,64 +5556,118 @@ class _SyncPanelState extends State<_SyncPanel> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      UiText('Sincronización', style: Theme.of(context).textTheme.titleLarge),
-      const SizedBox(height: 12),
-      const UiText('Sincronizar cada'),
-      const SizedBox(height: 8),
-      Row(
-        children: [
-          Expanded(
-            child: TextField(
-              controller: _amount,
-              decoration: const InputDecoration(
-                label: UiText('Cantidad'),
-                counterText: '',
+  Widget build(BuildContext context) {
+    final textStyle = Theme.of(context).textTheme.bodyMedium;
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 4,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          spacing: 6,
+          children: [
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: UiText('Sincronizar Drive cada', style: textStyle),
               ),
-              keyboardType: TextInputType.number,
-              maxLength: 6,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              onChanged: (_) => _save(),
-              onSubmitted: (_) => _save(),
             ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: DropdownButtonFormField<SyncUnit>(
-              key: ValueKey(widget.interval.unit),
-              initialValue: _unit,
-              isExpanded: true,
-              decoration: const InputDecoration(label: UiText('Unidad')),
-              items: [
-                for (final unit in SyncUnit.values)
-                  DropdownMenuItem(value: unit, child: UiText(unit.label)),
-              ],
-              onChanged: (value) {
-                if (value == null) return;
-                setState(() => _unit = value);
-                _save();
-              },
+            SizedBox(
+              width: 58,
+              child: Semantics(
+                label: uiWords(context, 'Cantidad'),
+                child: TextField(
+                  controller: _amount,
+                  style: textStyle,
+                  textAlign: TextAlign.center,
+                  decoration: InputDecoration(
+                    hintText: '${defaultSyncInterval.amount}',
+                    hintStyle: textStyle?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 4),
+                    counterText: '',
+                  ),
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  onChanged: (_) => _save(),
+                  onSubmitted: (_) => _save(),
+                ),
+              ),
             ),
-          ),
-        ],
-      ),
-      const SizedBox(height: 12),
-      FilledButton.tonalIcon(
-        onPressed: widget.syncing
-            ? null
-            : () {
-                _save();
-                widget.onSync();
-              },
-        icon: const Icon(Icons.sync),
-        label: UiText(widget.syncing ? 'Sincronizando…' : 'Sincronizar ahora'),
-      ),
-      if (widget.syncing) const LinearProgressIndicator(),
-      if (widget.message case final message?)
-        UiText(message, textAlign: TextAlign.center),
-    ],
-  );
+            DropdownButtonHideUnderline(
+              child: DropdownButton<SyncUnit>(
+                value: _unit,
+                isDense: true,
+                iconSize: 16,
+                style: textStyle,
+                items: const [
+                  DropdownMenuItem(
+                    value: SyncUnit.seconds,
+                    child: _SyncUnitLabel(SyncUnit.seconds, 's'),
+                  ),
+                  DropdownMenuItem(
+                    value: SyncUnit.minutes,
+                    child: _SyncUnitLabel(SyncUnit.minutes, 'm'),
+                  ),
+                  DropdownMenuItem(
+                    value: SyncUnit.hours,
+                    child: _SyncUnitLabel(SyncUnit.hours, 'h'),
+                  ),
+                  DropdownMenuItem(
+                    value: SyncUnit.days,
+                    child: _SyncUnitLabel(SyncUnit.days, 'd'),
+                  ),
+                ],
+                onChanged: (value) {
+                  if (value == null) return;
+                  setState(() => _unit = value);
+                  _save();
+                },
+              ),
+            ),
+            IconButton(
+              tooltip: uiWords(
+                context,
+                widget.syncing ? 'Sincronizando…' : 'Sincronizar ahora',
+              ),
+              onPressed: widget.syncing
+                  ? null
+                  : () {
+                      _save();
+                      widget.onSync();
+                    },
+              iconSize: 18,
+              visualDensity: VisualDensity.compact,
+              icon: widget.syncing
+                  ? const SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.sync),
+            ),
+          ],
+        ),
+        if (widget.message case final message?)
+          UiText(message, textAlign: TextAlign.center),
+      ],
+    );
+  }
+}
+
+class _SyncUnitLabel extends StatelessWidget {
+  const _SyncUnitLabel(this.unit, this.abbreviation);
+
+  final SyncUnit unit;
+  final String abbreviation;
+
+  @override
+  Widget build(BuildContext context) =>
+      Text(abbreviation, semanticsLabel: uiWords(context, unit.label));
 }
 
 class _Settings extends StatelessWidget {
@@ -5494,7 +5676,6 @@ class _Settings extends StatelessWidget {
     required this.arcaKey,
     required this.overviewKey,
     required this.backupKey,
-    required this.updatePanel,
     required this.syncPanel,
     required this.gmailPanel,
     required this.whatsappPanel,
@@ -5502,7 +5683,6 @@ class _Settings extends StatelessWidget {
     required this.preferences,
     required this.demo,
     required this.demoMode,
-    required this.modeToggle,
     required this.connection,
     required this.checking,
     required this.configured,
@@ -5520,7 +5700,6 @@ class _Settings extends StatelessWidget {
     required this.canUseWorkspace,
     required this.arcaCertificate,
     required this.profileRequired,
-    required this.onChangeProfilePassword,
     required this.arcadePoint,
     required this.onCheckArca,
     required this.onConfigureArca,
@@ -5528,13 +5707,11 @@ class _Settings extends StatelessWidget {
     required this.onCertificateRevocation,
   });
 
-  final Widget? updatePanel;
   final Widget? syncPanel;
   final Widget? gmailPanel;
   final Widget? whatsappPanel;
   final ValueListenable<Uri?>? googleAuthorization;
-  final Widget preferences;
-  final Widget? modeToggle;
+  final Widget? preferences;
   final GlobalKey driveKey;
   final GlobalKey arcaKey;
   final GlobalKey overviewKey;
@@ -5558,7 +5735,6 @@ class _Settings extends StatelessWidget {
   final bool canUseWorkspace;
   final Future<ArcaCertificateStatus?>? arcaCertificate;
   final bool profileRequired;
-  final VoidCallback? onChangeProfilePassword;
   final int? arcadePoint;
   final VoidCallback onCheckArca;
   final VoidCallback onConfigureArca;
@@ -5587,10 +5763,7 @@ class _Settings extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ?updatePanel,
-        if (modeToggle case final toggle?) _panel(context, toggle),
-        if (onChangeProfilePassword != null ||
-            onCopyDiagnostics != null ||
+        if (onCopyDiagnostics != null ||
             onDownloadCertificate != null ||
             onRemoveCertificate != null ||
             onClearLocalCsv != null ||
@@ -5600,12 +5773,6 @@ class _Settings extends StatelessWidget {
             Wrap(
               alignment: WrapAlignment.center,
               children: [
-                if (onChangeProfilePassword case final change?)
-                  TextButton.icon(
-                    onPressed: change,
-                    icon: const Icon(Icons.lock_outline),
-                    label: const UiText('Cambiar contraseña del perfil'),
-                  ),
                 if (onCopyDiagnostics case final copy?)
                   TextButton.icon(
                     onPressed: copy,
@@ -5714,20 +5881,6 @@ class _Settings extends StatelessWidget {
                                       : 'Reconectar cuenta',
                                 ),
                               ),
-                            if (connection.status == ConnectionStatus.linked &&
-                                !profileRequired) ...[
-                              OutlinedButton.icon(
-                                key: backupKey,
-                                onPressed: onExportBackup,
-                                icon: const Icon(Icons.download_outlined),
-                                label: const UiText('Exportar respaldo ZIP'),
-                              ),
-                              OutlinedButton.icon(
-                                onPressed: onImportBackup,
-                                icon: const Icon(Icons.upload_outlined),
-                                label: const UiText('Importar respaldo ZIP'),
-                              ),
-                            ],
                             if (connection.canDisconnect)
                               TextButton(
                                 onPressed: onDisconnect,
@@ -5779,44 +5932,6 @@ class _Settings extends StatelessWidget {
                           ),
                   ),
               ],
-            ),
-          ),
-        if (gmailPanel != null || whatsappPanel != null)
-          KeyedSubtree(
-            key: overviewKey,
-            child: _panel(
-              context,
-              Column(
-                children: [
-                  UiText(
-                    'Configurar métodos de envío',
-                    style: Theme.of(context).textTheme.titleLarge,
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 12),
-                  OutlinedButtonTheme(
-                    data: OutlinedButtonThemeData(
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 54),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 8,
-                        ),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        if (gmailPanel case final gmail?)
-                          Expanded(child: gmail),
-                        if (gmailPanel != null && whatsappPanel != null)
-                          const SizedBox(width: 8),
-                        if (whatsappPanel case final whatsapp?)
-                          Expanded(child: whatsapp),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
             ),
           ),
         if (profileRequired && connection.status == ConnectionStatus.linked)
@@ -5944,8 +6059,69 @@ class _Settings extends StatelessWidget {
             padding: 0,
           ),
         ],
-        _panel(context, preferences),
+        if (gmailPanel != null || whatsappPanel != null)
+          KeyedSubtree(
+            key: overviewKey,
+            child: _panel(
+              context,
+              Column(
+                children: [
+                  UiText(
+                    'Configurar métodos de envío',
+                    style: Theme.of(context).textTheme.titleLarge,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButtonTheme(
+                    data: OutlinedButtonThemeData(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 54),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 8,
+                        ),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        if (gmailPanel case final gmail?)
+                          Expanded(child: gmail),
+                        if (gmailPanel != null && whatsappPanel != null)
+                          const SizedBox(width: 8),
+                        if (whatsappPanel case final whatsapp?)
+                          Expanded(child: whatsapp),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+        if (preferences != null) _panel(context, preferences!),
         if (syncPanel case final panel?) _panel(context, panel),
+        if (connection.status == ConnectionStatus.linked && !profileRequired)
+          _panel(
+            context,
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  key: backupKey,
+                  onPressed: onExportBackup,
+                  icon: const Icon(Icons.download_outlined),
+                  label: const UiText('Exportar respaldo ZIP'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: onImportBackup,
+                  icon: const Icon(Icons.upload_outlined),
+                  label: const UiText('Importar respaldo ZIP'),
+                ),
+              ],
+            ),
+          ),
         if (!demo &&
             canUseWorkspace &&
             connection.status == ConnectionStatus.linked)

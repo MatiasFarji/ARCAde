@@ -5,11 +5,41 @@ import 'release_manifest.dart';
 import 'release_updates.dart';
 import 'ui_words.dart';
 
-class ReleaseUpdatePanel extends StatelessWidget {
-  const ReleaseUpdatePanel(this.updates, {super.key, this.notice = false});
+class ReleaseUpdateAction extends StatelessWidget {
+  const ReleaseUpdateAction(this.updates, {super.key});
 
   final ReleaseUpdates updates;
-  final bool notice;
+
+  @override
+  Widget build(BuildContext context) {
+    final installed = updates.installed;
+    final release = updates.latest;
+    if (installed == null) return const SizedBox.shrink();
+    final version = Text('v$installed');
+    if (release == null)
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Center(child: version),
+      );
+    return Tooltip(
+      message: uiWords(context, 'Actualización disponible'),
+      child: TextButton.icon(
+        onPressed: () => _openRelease(context, release),
+        icon: const Icon(Icons.sync, size: 18),
+        iconAlignment: IconAlignment.end,
+        label: version,
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+        ),
+      ),
+    );
+  }
+}
+
+class ReleaseUpdatePanel extends StatelessWidget {
+  const ReleaseUpdatePanel(this.updates, {super.key});
+
+  final ReleaseUpdates updates;
 
   @override
   Widget build(BuildContext context) {
@@ -26,15 +56,11 @@ class ReleaseUpdatePanel extends StatelessWidget {
             Text(
               uiWords(
                 context,
-                required
-                    ? 'Actualización obligatoria'
-                    : notice
-                    ? 'Actualización disponible'
-                    : 'Actualizaciones',
+                required ? 'Actualización obligatoria' : 'Actualizaciones',
               ),
               style: Theme.of(context).textTheme.titleLarge,
             ),
-            if (!notice && updates.installed != null)
+            if (updates.installed != null)
               Text(
                 '${uiWords(context, 'Versión instalada')} ${updates.installed}',
               ),
@@ -69,16 +95,10 @@ class ReleaseUpdatePanel extends StatelessWidget {
                     onPressed: () => _openRelease(context, release),
                     child: const UiText('Descargar desde GitHub'),
                   ),
-                if (!notice)
-                  OutlinedButton(
-                    onPressed: checking ? null : updates.check,
-                    child: const UiText('Buscar actualizaciones'),
-                  ),
-                if (updates.showNotice)
-                  TextButton(
-                    onPressed: checking ? null : updates.dismissLatest,
-                    child: const UiText('No volver a mostrar esta versión'),
-                  ),
+                OutlinedButton(
+                  onPressed: checking ? null : updates.check,
+                  child: const UiText('Buscar actualizaciones'),
+                ),
               ],
             ),
           ],
@@ -105,28 +125,25 @@ class ReleaseUpdatePanel extends StatelessWidget {
       for (final change in entries) Text('• ${change.summary}'),
     ];
   }
+}
 
-  Future<void> _openRelease(
-    BuildContext context,
-    PublishedRelease release,
-  ) async {
-    var opened = false;
-    try {
-      opened = await launchUrl(
-        release.url,
-        mode: LaunchMode.externalApplication,
-      );
-    } on Exception {
-      // Show the trusted release address so it can be opened manually.
-    }
-    if (!opened && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: SelectableText(release.url.toString()),
-          duration: const Duration(seconds: 12),
-        ),
-      );
-    }
+Future<void> _openRelease(
+  BuildContext context,
+  PublishedRelease release,
+) async {
+  var opened = false;
+  try {
+    opened = await launchUrl(release.url, mode: LaunchMode.externalApplication);
+  } on Exception {
+    // Show the trusted release address so it can be opened manually.
+  }
+  if (!opened && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: SelectableText(release.url.toString()),
+        duration: const Duration(seconds: 12),
+      ),
+    );
   }
 }
 

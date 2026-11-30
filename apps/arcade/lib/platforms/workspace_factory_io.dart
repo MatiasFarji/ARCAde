@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../arca/native_certificate_crypto.dart';
+import '../app_configuration.dart';
 import '../diagnostic_http_client.dart';
 import '../demo/demo_storage.dart';
 import '../diagnostics.dart';
@@ -26,6 +27,10 @@ bool get supportsDemoMode =>
     Platform.isWindows ||
     Platform.isLinux ||
     Platform.isAndroid;
+
+String get initialInterfaceLanguage => supportedLanguage(
+  Platform.environment[interfaceLanguageEnvironment] ?? 'es',
+);
 
 Future<Directory> _demoRoot() async =>
     Directory(p.join((await arcadeSupportDirectory()).path, 'demo'));

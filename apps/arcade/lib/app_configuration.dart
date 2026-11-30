@@ -15,7 +15,9 @@ abstract interface class PeriodicWorkspaceSync {
   Future<ArcaCertificateStatus?> syncArcaCertificate();
 }
 
-String supportedLanguage(String code) => code == 'es' ? 'es' : 'en';
+const interfaceLanguageEnvironment = 'ARCADE_UI_LANGUAGE';
+
+String supportedLanguage(String code) => code == 'en' ? 'en' : 'es';
 
 SyncInterval? configurationInterval(Object? value) {
   if (value is! Map) return null;

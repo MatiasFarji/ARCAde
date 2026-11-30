@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show PlatformDispatcher;
 
 import 'package:arca_client/arca_client.dart';
 import 'package:billing_domain/billing_domain.dart';
@@ -98,7 +97,7 @@ class _ArcadeModeState extends State<_ArcadeMode> {
     workspace: _workspace,
     diagnostics: _diagnostics,
     releaseUpdates: _updates,
-    systemLanguage: PlatformDispatcher.instance.locale.languageCode,
+    systemLanguage: initialInterfaceLanguage,
     padron: _workspace == null ? const DemoPadronService() : null,
     demoMode: _demo && _workspace != null,
     initialGuide: _guide,

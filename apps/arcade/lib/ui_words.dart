@@ -496,6 +496,11 @@ const _translations = <String, Map<String, String>>{
     'Envíos simulados': 'Simulated sends',
     'Los perfiles y respaldos simulados están en la carpeta demo del almacenamiento de ARCAde. Para borrar toda la demo, cerrá ARCAde y eliminá esa carpeta.': 'Simulated profiles and backups are in the demo folder of ARCAde storage. To erase the demo, close ARCAde and delete this folder.',
     'Modo demo': 'Demo mode',
+    'Activar modo demo': 'Enable demo mode',
+    'Desactivar modo demo': 'Disable demo mode',
+    'Mantiene los cambios de este perfil al día en Google Drive.':
+        'Keeps this profile’s changes up to date in Google Drive.',
+    'Sincronizar Drive cada': 'Sync Drive every',
     'Usá perfiles, certificados y servicios simulados.':
         'Use simulated profiles, certificates and services.',
     'Google Drive simulado': 'Simulated Google Drive',

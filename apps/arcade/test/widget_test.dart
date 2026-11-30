@@ -1121,17 +1121,21 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final mode = find.widgetWithText(SwitchListTile, 'Modo demo');
+    final enable = find.byWidgetPredicate(
+      (widget) => widget is IconButton && widget.tooltip == 'Activar modo demo',
+    );
+    final disable = find.byWidgetPredicate(
+      (widget) =>
+          widget is IconButton && widget.tooltip == 'Desactivar modo demo',
+    );
 
-    expect(tester.widget<SwitchListTile>(mode).value, isFalse);
-    await tester.tap(mode);
+    expect(tester.widget<IconButton>(enable).isSelected, isFalse);
+    await tester.tap(enable);
     await tester.pumpAndSettle();
-    expect(find.text('Demostración'), findsOneWidget);
-    expect(tester.widget<SwitchListTile>(mode).value, isTrue);
-    await tester.tap(mode);
+    expect(tester.widget<IconButton>(disable).isSelected, isTrue);
+    await tester.tap(disable);
     await tester.pumpAndSettle();
-    expect(find.text('Demostración'), findsNothing);
-    expect(tester.widget<SwitchListTile>(mode).value, isFalse);
+    expect(tester.widget<IconButton>(enable).isSelected, isFalse);
   });
 
   testWidgets('la interfaz usa el idioma inicial y permite cambiarlo', (
@@ -1144,9 +1148,9 @@ void main() {
     expect(find.text('New invoice', findRichText: true), findsOneWidget);
     await tester.tap(find.text('Settings', findRichText: true));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.tap(find.byTooltip('Language'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Español').last);
+    await tester.tap(find.text('ES').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Comprobantes'));
     await tester.pumpAndSettle();
@@ -1340,29 +1344,40 @@ void main() {
     expect(find.text('Nuevo cliente'), findsOneWidget);
     await tester.tap(selector);
     await tester.pumpAndSettle();
-    Color rowColor(String cuit) => tester
-        .widget<ColoredBox>(
-          find
-              .descendant(
-                of: find.widgetWithText(PopupMenuItem<String>, cuit),
-                matching: find.byType(ColoredBox),
-              )
-              .first,
-        )
-        .color;
-    expect(rowColor('20100000017'), const Color(0xffe2e2e2));
-    expect(rowColor('20100000025'), const Color(0xfff2f2f2));
+    final selected = tester.widget<SubmenuButton>(
+      find.widgetWithText(SubmenuButton, '20100000017'),
+    );
+    final inactive = tester.widget<MenuItemButton>(
+      find.widgetWithText(MenuItemButton, '20100000025'),
+    );
+    expect(
+      selected.style?.backgroundColor?.resolve({}),
+      const Color(0xffe2e2e2),
+    );
+    expect(
+      inactive.style?.backgroundColor?.resolve({}),
+      const Color(0xfff2f2f2),
+    );
     await tester.tap(find.text('20100000025').last);
     await tester.pumpAndSettle();
     expect(workspace.activeProfile, '20100000025');
     expect(workspace.certificateChecks, 2);
     expect(find.text('Nuevo comprobante'), findsOneWidget);
 
-    await tester.tap(find.text('Configuración').last);
+    await tester.tap(selector);
     await tester.pumpAndSettle();
-    final change = find.text('Cambiar contraseña del perfil');
-    await tester.ensureVisible(change);
+    final change = find.text('Cambiar contraseña');
+    expect(change, findsNothing);
+    final arrow = find.descendant(
+      of: find.widgetWithText(SubmenuButton, '20100000025'),
+      matching: find.byIcon(Icons.chevron_right),
+    );
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(tester.getCenter(arrow));
+    await tester.pumpAndSettle();
     await tester.tap(change);
+    await mouse.removePointer();
     await tester.pumpAndSettle();
     expect(find.text('Contraseña actual'), findsNothing);
     await tester.enterText(
@@ -1710,6 +1725,7 @@ void main() {
       await tester.tap(find.text('Configuración').last);
       await tester.pumpAndSettle();
       expect(button, findsOneWidget);
+      await tester.ensureVisible(remove);
       await tester.tap(remove);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cancelar'));
@@ -1725,6 +1741,7 @@ void main() {
         await tester.sendKeyEvent(key);
       }
       await tester.pumpAndSettle();
+      await tester.ensureVisible(remove);
       await tester.tap(remove);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Eliminar certificado'));
@@ -2266,19 +2283,31 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(find.text('Limpiar datos locales'), findsOneWidget);
-      final sync = find.text('Sincronizar ahora');
+      final sync = find.byTooltip('Sincronizar ahora');
       await tester.ensureVisible(sync);
       await tester.tap(sync);
       await tester.pumpAndSettle();
       expect(workspace.catalogSyncs, 2);
-      final amount = find.widgetWithText(TextField, 'Cantidad');
+      final success = find.text('Sincronización completada.');
+      expect(success, findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      expect(success, findsNothing);
+      final amount = find.byWidgetPredicate(
+        (widget) => widget is TextField && widget.decoration?.hintText == '30',
+      );
       await tester.ensureVisible(amount);
-      expect(tester.widget<TextField>(amount).controller!.text, '30');
-      expect(find.text('Segundos'), findsOneWidget);
+      expect(tester.widget<TextField>(amount).controller!.text, isEmpty);
+      expect(find.text('s'), findsOneWidget);
       await tester.enterText(amount, '10');
-      await tester.tap(find.byType(DropdownButtonFormField<SyncUnit>));
+      final unit = find.byType(DropdownButton<SyncUnit>);
+      await tester.ensureVisible(unit);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Segundos').last);
+      await tester.tap(
+        find.descendant(of: unit, matching: find.byIcon(Icons.arrow_drop_down)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('m'), findsOneWidget);
+      await tester.tap(find.text('s').last);
       await tester.pumpAndSettle();
       expect(workspace.syncInterval, (amount: 10, unit: SyncUnit.seconds));
       await tester.pump(const Duration(seconds: 11));
