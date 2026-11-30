@@ -24,6 +24,11 @@ class InvoiceSearch extends StatelessWidget {
     this.onPdf,
     this.onEmail,
     this.onWhatsApp,
+    this.whatsappKey,
+    this.selectionKey,
+    this.confirmationKey,
+    this.onSelectionChanged,
+    this.exportKey,
     this.onExport,
     this.canExportPdf = false,
     this.exporting = false,
@@ -37,6 +42,11 @@ class InvoiceSearch extends StatelessWidget {
   final Future<void> Function(List<IssuedInvoice>)? onEmail;
   final Future<void> Function(List<IssuedInvoice>)? onWhatsApp;
   final _ExportInvoices? onExport;
+  final Key? whatsappKey;
+  final Key? selectionKey;
+  final Key? confirmationKey;
+  final ValueChanged<InvoiceSelection?>? onSelectionChanged;
+  final Key? exportKey;
   final bool canExportPdf;
   final bool exporting;
   final ValueChanged<IssuedInvoice>? onCreditNote;
@@ -78,6 +88,11 @@ class InvoiceSearch extends StatelessWidget {
               onPdf: onPdf,
               onEmail: onEmail,
               onWhatsApp: onWhatsApp,
+              whatsappKey: whatsappKey,
+              selectionKey: selectionKey,
+              confirmationKey: confirmationKey,
+              onSelectionChanged: onSelectionChanged,
+              exportKey: exportKey,
               onExport: onExport,
               canExportPdf: canExportPdf,
               exporting: exporting,
@@ -104,6 +119,11 @@ class _InvoicePages extends StatefulWidget {
     this.onPdf,
     this.onEmail,
     this.onWhatsApp,
+    this.whatsappKey,
+    this.selectionKey,
+    this.confirmationKey,
+    this.onSelectionChanged,
+    this.exportKey,
     this.onExport,
     this.canExportPdf = false,
     this.exporting = false,
@@ -118,6 +138,11 @@ class _InvoicePages extends StatefulWidget {
   final Future<void> Function(List<IssuedInvoice>)? onEmail;
   final Future<void> Function(List<IssuedInvoice>)? onWhatsApp;
   final _ExportInvoices? onExport;
+  final Key? whatsappKey;
+  final Key? selectionKey;
+  final Key? confirmationKey;
+  final ValueChanged<InvoiceSelection?>? onSelectionChanged;
+  final Key? exportKey;
   final bool canExportPdf;
   final bool exporting;
   final ValueChanged<IssuedInvoice>? onCreditNote;
@@ -128,6 +153,8 @@ class _InvoicePages extends StatefulWidget {
 }
 
 enum _SendVia { email, whatsapp, export }
+
+typedef InvoiceSelection = ({bool exporting, bool ready});
 
 class _InvoicePagesState extends State<_InvoicePages> {
   final _cursors = [0];
@@ -168,7 +195,7 @@ class _InvoicePagesState extends State<_InvoicePages> {
     if (via == null || _sendSelection.isEmpty || _selectionBusy) return;
     final selected = _sendSelection.values.toList();
     final exportDestination = _exportDestination;
-    setState(_clearSendSelection);
+    _cancelSelection();
     switch (via) {
       case _SendVia.email:
         await widget.onEmail?.call(selected);
@@ -213,6 +240,10 @@ class _InvoicePagesState extends State<_InvoicePages> {
       _exportFormat = format;
       _exportDestination = destination;
     });
+  }
+
+  void _cancelSelection() {
+    setState(_clearSendSelection);
   }
 
   void _clearSendSelection() {
@@ -334,313 +365,358 @@ class _InvoicePagesState extends State<_InvoicePages> {
     isSelected: _sendVia == via,
     onPressed: _sendVia == via
         ? null
-        : () => setState(() {
-            _clearSendSelection();
-            _sendVia = via;
-          }),
+        : () {
+            setState(() {
+              _clearSendSelection();
+              _sendVia = via;
+            });
+          },
   );
 
+  InvoiceSelection? _reportedSelection;
+
+  bool get _guidedSelection =>
+      _sendVia == _SendVia.whatsapp || _sendVia == _SendVia.export;
+
+  void _reportSelection() {
+    final selection = _guidedSelection
+        ? (
+            exporting: _sendVia == _SendVia.export,
+            ready: _sendSelection.isNotEmpty,
+          )
+        : null;
+    if (selection == _reportedSelection) return;
+    _reportedSelection = selection;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _reportedSelection == selection) {
+        widget.onSelectionChanged?.call(selection);
+      }
+    });
+  }
+
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      if (widget.index.offline)
-        const Padding(
-          padding: EdgeInsets.only(bottom: 8),
-          child: UiText(
-            'Sin conexión a Google. Consultando la última copia local.',
-          ),
-        ),
-      Center(child: widget.refreshButton),
-      if (widget.refreshing || widget.exporting)
-        const LinearProgressIndicator(),
-      Row(
-        children: [
-          Expanded(
-            child: TextField(
-              controller: _query,
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
-                label: UiText('Buscar por número, cliente o CUIT/CUIL'),
-              ),
-              onChanged: _filterChanged,
+  Widget build(BuildContext context) {
+    _reportSelection();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.index.offline)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: UiText(
+              'Sin conexión a Google. Consultando la última copia local.',
             ),
           ),
-          if (widget.onEmail != null)
-            _sendButton(
-              _SendVia.email,
-              'Enviar comprobantes por email',
-              Icons.email_outlined,
-            ),
-          if (widget.onWhatsApp != null)
-            _sendButton(
-              _SendVia.whatsapp,
-              'Enviar comprobantes por WhatsApp',
-              Icons.chat_outlined,
-            ),
-          if (widget.onExport != null)
-            PopupMenuButton<InvoiceExportFormat>(
-              tooltip: uiWords(context, 'Exportar comprobantes'),
-              icon: const Icon(Icons.download_outlined),
-              enabled: !widget.exporting,
-              onSelected: _selectExport,
-              itemBuilder: (context) => [
-                for (final format in InvoiceExportFormat.values)
-                  PopupMenuItem(
-                    value: format,
-                    enabled:
-                        format != InvoiceExportFormat.pdf ||
-                        widget.canExportPdf,
-                    child: Text(format.label),
-                  ),
-              ],
-            ),
-        ],
-      ),
-      if (_sendVia != null) ...[
-        const SizedBox(height: 8),
-        if (_exportFormat case final format?) Text(format.label),
-        Text(
-          _sendSelection.isEmpty
-              ? uiWords(
-                  context,
-                  _sendVia == _SendVia.export
-                      ? 'Seleccioná los comprobantes para exportar.'
-                      : 'Seleccioná los comprobantes para enviar.',
-                )
-              : '${uiWords(context, 'Comprobantes seleccionados')}: ${_sendSelection.length}',
-        ),
-        Wrap(
-          alignment: WrapAlignment.end,
-          spacing: 8,
-          runSpacing: 8,
+        Center(child: widget.refreshButton),
+        if (widget.refreshing || widget.exporting)
+          const LinearProgressIndicator(),
+        Row(
           children: [
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.blue.shade800,
-                foregroundColor: Colors.white,
+            Expanded(
+              child: TextField(
+                controller: _query,
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search),
+                  label: UiText('Buscar por número, cliente o CUIT/CUIL'),
+                ),
+                onChanged: _filterChanged,
               ),
-              onPressed: _sendSelection.isEmpty || _selectionBusy
-                  ? null
-                  : _confirmSend,
-              child: const UiText('Confirmar'),
             ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.grey.shade700,
-                foregroundColor: Colors.white,
+            if (widget.onEmail != null)
+              _sendButton(
+                _SendVia.email,
+                'Enviar comprobantes por email',
+                Icons.email_outlined,
               ),
-              onPressed: () => setState(_clearSendSelection),
-              child: const UiText('Cancelar'),
+            if (widget.onWhatsApp != null)
+              KeyedSubtree(
+                key: widget.whatsappKey,
+                child: _sendButton(
+                  _SendVia.whatsapp,
+                  'Enviar comprobantes por WhatsApp',
+                  Icons.chat_outlined,
+                ),
+              ),
+            if (widget.onExport != null)
+              PopupMenuButton<InvoiceExportFormat>(
+                key: widget.exportKey,
+                tooltip: uiWords(context, 'Exportar comprobantes'),
+                icon: const Icon(Icons.download_outlined),
+                enabled: !widget.exporting,
+                onSelected: _selectExport,
+                itemBuilder: (context) => [
+                  for (final format in InvoiceExportFormat.values)
+                    PopupMenuItem(
+                      value: format,
+                      enabled:
+                          format != InvoiceExportFormat.pdf ||
+                          widget.canExportPdf,
+                      child: Text(format.label),
+                    ),
+                ],
+              ),
+          ],
+        ),
+        if (_sendVia != null) ...[
+          const SizedBox(height: 8),
+          if (_exportFormat case final format?) Text(format.label),
+          Text(
+            _sendSelection.isEmpty
+                ? uiWords(
+                    context,
+                    _sendVia == _SendVia.export
+                        ? 'Seleccioná los comprobantes para exportar.'
+                        : 'Seleccioná los comprobantes para enviar.',
+                  )
+                : '${uiWords(context, 'Comprobantes seleccionados')}: ${_sendSelection.length}',
+          ),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton(
+                key: _guidedSelection ? widget.confirmationKey : null,
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.blue.shade800,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: _sendSelection.isEmpty || _selectionBusy
+                    ? null
+                    : _confirmSend,
+                child: const UiText('Confirmar'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.grey.shade700,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: _cancelSelection,
+                child: const UiText('Cancelar'),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<InvoiceSort>(
+                key: const ValueKey('invoice-sort'),
+                isExpanded: true,
+                initialValue: _sort,
+                decoration: const InputDecoration(label: UiText('Ordenar por')),
+                items: const [
+                  DropdownMenuItem(
+                    value: InvoiceSort.number,
+                    child: UiText('Número'),
+                  ),
+                  DropdownMenuItem(
+                    value: InvoiceSort.date,
+                    child: UiText('Fecha'),
+                  ),
+                  DropdownMenuItem(
+                    value: InvoiceSort.amount,
+                    child: UiText('Monto'),
+                  ),
+                  DropdownMenuItem(
+                    value: InvoiceSort.name,
+                    child: UiText('Nombre'),
+                  ),
+                  DropdownMenuItem(
+                    value: InvoiceSort.taxId,
+                    child: UiText('CUIT/CUIL'),
+                  ),
+                ],
+                onChanged: (value) {
+                  _sort = value!;
+                  _applyFilters();
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: DropdownButtonFormField<bool>(
+                key: const ValueKey('invoice-sort-direction'),
+                isExpanded: true,
+                initialValue: _ascending,
+                decoration: const InputDecoration(label: UiText('Dirección')),
+                items: const [
+                  DropdownMenuItem(
+                    value: false,
+                    child: UiText(
+                      'Descendente',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: true,
+                    child: UiText(
+                      'Ascendente',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+                onChanged: (value) {
+                  _ascending = value!;
+                  _applyFilters();
+                },
+              ),
             ),
           ],
         ),
-      ],
-      const SizedBox(height: 12),
-      Row(
-        children: [
-          Expanded(
-            child: DropdownButtonFormField<InvoiceSort>(
-              key: const ValueKey('invoice-sort'),
-              isExpanded: true,
-              initialValue: _sort,
-              decoration: const InputDecoration(label: UiText('Ordenar por')),
-              items: const [
-                DropdownMenuItem(
-                  value: InvoiceSort.number,
-                  child: UiText('Número'),
-                ),
-                DropdownMenuItem(
-                  value: InvoiceSort.date,
-                  child: UiText('Fecha'),
-                ),
-                DropdownMenuItem(
-                  value: InvoiceSort.amount,
-                  child: UiText('Monto'),
-                ),
-                DropdownMenuItem(
-                  value: InvoiceSort.name,
-                  child: UiText('Nombre'),
-                ),
-                DropdownMenuItem(
-                  value: InvoiceSort.taxId,
-                  child: UiText('CUIT/CUIL'),
-                ),
-              ],
-              onChanged: (value) {
-                _sort = value!;
-                _applyFilters();
-              },
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: DropdownButtonFormField<bool>(
-              key: const ValueKey('invoice-sort-direction'),
-              isExpanded: true,
-              initialValue: _ascending,
-              decoration: const InputDecoration(label: UiText('Dirección')),
-              items: const [
-                DropdownMenuItem(
-                  value: false,
-                  child: UiText('Descendente', overflow: TextOverflow.ellipsis),
-                ),
-                DropdownMenuItem(
-                  value: true,
-                  child: UiText('Ascendente', overflow: TextOverflow.ellipsis),
-                ),
-              ],
-              onChanged: (value) {
-                _ascending = value!;
-                _applyFilters();
-              },
-            ),
-          ),
-        ],
-      ),
-      const SizedBox(height: 12),
-      FutureBuilder<InvoicePage>(
-        future: _page,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const LinearProgressIndicator();
-          }
-          if (snapshot.hasError) {
-            final error = snapshot.error;
-            return UiText(
-              error is WorkspaceFailure
-                  ? error.message
-                  : 'No se pudo leer la copia local de comprobantes.',
-            );
-          }
-          final page = snapshot.requireData;
-          final selectable = _sendVia == null
-              ? const <IssuedInvoice>[]
-              : page.invoices.where(_canSelect).toList();
-          final selectedOnPage = selectable
-              .where((invoice) => _sendSelection.containsKey(invoice.key))
-              .length;
-          final pageSelected =
-              selectable.isNotEmpty && selectedOnPage == selectable.length;
-          return FutureBuilder<CreditBalanceSnapshot>(
-            future: widget.credits,
-            builder: (context, creditSnapshot) => Column(
-              children: [
-                if (page.invoices.isEmpty)
-                  const UiText(
-                    'No hay comprobantes que coincidan con la búsqueda.',
-                  ),
-                if (selectable.isNotEmpty)
-                  CheckboxListTile(
-                    controlAffinity: ListTileControlAffinity.leading,
-                    title: const UiText('Seleccionar todos los de esta página'),
-                    tristate: true,
-                    value: pageSelected
-                        ? true
-                        : selectedOnPage == 0
-                        ? false
-                        : null,
-                    onChanged: _selectionBusy
-                        ? null
-                        : (_) => _selectInvoices(selectable, !pageSelected),
-                  ),
-                if (_selectionRequest != null)
-                  const LinearProgressIndicator()
-                else if (pageSelected &&
-                    !_allMatchesSelected &&
-                    (_cursors.length > 1 || page.nextCursor != null))
-                  TextButton(
-                    onPressed: _selectionBusy
-                        ? null
-                        : () => _selectAllMatches(page),
-                    child: const UiText(
-                      '¿Seleccionar todos los comprobantes que coinciden con el filtro?',
-                      textAlign: TextAlign.center,
+        const SizedBox(height: 12),
+        FutureBuilder<InvoicePage>(
+          future: _page,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const LinearProgressIndicator();
+            }
+            if (snapshot.hasError) {
+              final error = snapshot.error;
+              return UiText(
+                error is WorkspaceFailure
+                    ? error.message
+                    : 'No se pudo leer la copia local de comprobantes.',
+              );
+            }
+            final page = snapshot.requireData;
+            final selectable = _sendVia == null
+                ? const <IssuedInvoice>[]
+                : page.invoices.where(_canSelect).toList();
+            final selectedOnPage = selectable
+                .where((invoice) => _sendSelection.containsKey(invoice.key))
+                .length;
+            final pageSelected =
+                selectable.isNotEmpty && selectedOnPage == selectable.length;
+            return FutureBuilder<CreditBalanceSnapshot>(
+              future: widget.credits,
+              builder: (context, creditSnapshot) => Column(
+                key: _guidedSelection ? widget.selectionKey : null,
+                children: [
+                  if (page.invoices.isEmpty)
+                    const UiText(
+                      'No hay comprobantes que coincidan con la búsqueda.',
                     ),
-                  ),
-                for (final invoice in page.invoices)
-                  RecordCard(
-                    key: ValueKey(invoice.key),
-                    child: ListTile(
-                      leading: _sendVia != null && _canSelect(invoice)
-                          ? Checkbox(
-                              value: _sendSelection.containsKey(invoice.key),
-                              onChanged: _selectionBusy
-                                  ? null
-                                  : (selected) => _selectInvoices([
-                                      invoice,
-                                    ], selected == true),
-                            )
+                  if (selectable.isNotEmpty)
+                    CheckboxListTile(
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: const UiText(
+                        'Seleccionar todos los de esta página',
+                      ),
+                      tristate: true,
+                      value: pageSelected
+                          ? true
+                          : selectedOnPage == 0
+                          ? false
                           : null,
-                      title: CopyableText(child: Text(invoice.formattedNumber)),
-                      subtitle: CopyableText(
-                        child: Text(
-                          '${invoice.customer} · ${uiWords(context, _documentLabel(invoice.id.documentType))}'
-                          '${invoice.simulated ? ' · ${uiWords(context, 'Simulada')}' : ''}'
-                          '${_invoiceDetails(context, invoice)}',
+                      onChanged: _selectionBusy
+                          ? null
+                          : (_) => _selectInvoices(selectable, !pageSelected),
+                    ),
+                  if (_selectionRequest != null)
+                    const LinearProgressIndicator()
+                  else if (pageSelected &&
+                      !_allMatchesSelected &&
+                      (_cursors.length > 1 || page.nextCursor != null))
+                    TextButton(
+                      onPressed: _selectionBusy
+                          ? null
+                          : () => _selectAllMatches(page),
+                      child: const UiText(
+                        '¿Seleccionar todos los comprobantes que coinciden con el filtro?',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  for (final invoice in page.invoices)
+                    RecordCard(
+                      key: ValueKey(invoice.key),
+                      child: ListTile(
+                        leading: _sendVia != null && _canSelect(invoice)
+                            ? Checkbox(
+                                value: _sendSelection.containsKey(invoice.key),
+                                onChanged: _selectionBusy
+                                    ? null
+                                    : (selected) => _selectInvoices([
+                                        invoice,
+                                      ], selected == true),
+                              )
+                            : null,
+                        title: CopyableText(
+                          child: Text(invoice.formattedNumber),
+                        ),
+                        subtitle: CopyableText(
+                          child: Text(
+                            '${invoice.customer} · ${uiWords(context, _documentLabel(invoice.id.documentType))}'
+                            '${invoice.simulated ? ' · ${uiWords(context, 'Simulada')}' : ''}'
+                            '${_invoiceDetails(context, invoice)}',
+                          ),
+                        ),
+                        trailing: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            CopyableText(child: Text(invoice.total.display)),
+                            if (widget.onPdf != null && _hasFiscalPdf(invoice))
+                              IconButton(
+                                tooltip: uiWords(
+                                  context,
+                                  'Ver o descargar PDF',
+                                ),
+                                icon: const Icon(Icons.picture_as_pdf_outlined),
+                                onPressed: () => widget.onPdf!(invoice),
+                              ),
+                            if (widget.onCreditNote != null &&
+                                creditSnapshot.connectionState ==
+                                    ConnectionState.done &&
+                                _canCredit(invoice, creditSnapshot.data))
+                              IconButton(
+                                tooltip: uiWords(
+                                  context,
+                                  'Generar nota de crédito',
+                                ),
+                                icon: const Icon(
+                                  Icons.assignment_return_outlined,
+                                ),
+                                onPressed: () => widget.onCreditNote!(invoice),
+                              ),
+                          ],
                         ),
                       ),
-                      trailing: Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          CopyableText(child: Text(invoice.total.display)),
-                          if (widget.onPdf != null && _hasFiscalPdf(invoice))
-                            IconButton(
-                              tooltip: uiWords(context, 'Ver o descargar PDF'),
-                              icon: const Icon(Icons.picture_as_pdf_outlined),
-                              onPressed: () => widget.onPdf!(invoice),
-                            ),
-                          if (widget.onCreditNote != null &&
-                              creditSnapshot.connectionState ==
-                                  ConnectionState.done &&
-                              _canCredit(invoice, creditSnapshot.data))
-                            IconButton(
-                              tooltip: uiWords(
-                                context,
-                                'Generar nota de crédito',
-                              ),
-                              icon: const Icon(
-                                Icons.assignment_return_outlined,
-                              ),
-                              onPressed: () => widget.onCreditNote!(invoice),
-                            ),
-                        ],
-                      ),
                     ),
-                  ),
-                if (_cursors.length > 1 || page.nextCursor != null)
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      TextButton(
-                        onPressed: _cursors.length == 1
-                            ? null
-                            : () {
-                                _cursors.removeLast();
-                                _loadPage();
-                              },
-                        child: const UiText('Anterior'),
-                      ),
-                      UiText('Página ${_cursors.length}'),
-                      TextButton(
-                        onPressed: switch (page.nextCursor) {
-                          final cursor? => () {
-                            _cursors.add(cursor);
-                            _loadPage();
+                  if (_cursors.length > 1 || page.nextCursor != null)
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        TextButton(
+                          onPressed: _cursors.length == 1
+                              ? null
+                              : () {
+                                  _cursors.removeLast();
+                                  _loadPage();
+                                },
+                          child: const UiText('Anterior'),
+                        ),
+                        UiText('Página ${_cursors.length}'),
+                        TextButton(
+                          onPressed: switch (page.nextCursor) {
+                            final cursor? => () {
+                              _cursors.add(cursor);
+                              _loadPage();
+                            },
+                            null => null,
                           },
-                          null => null,
-                        },
-                        child: const UiText('Siguiente'),
-                      ),
-                    ],
-                  ),
-              ],
-            ),
-          );
-        },
-      ),
-    ],
-  );
+                          child: const UiText('Siguiente'),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
 
   String _invoiceDetails(BuildContext context, IssuedInvoice invoice) {
     final date = invoice.issuedAt;

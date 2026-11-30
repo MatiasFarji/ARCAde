@@ -4,6 +4,7 @@ library;
 import 'dart:io';
 
 import 'package:arcade/demo/demo_identity.dart';
+import 'package:arcade/demo/demo_examples.dart';
 import 'package:arcade/google/google_workspace.dart';
 import 'package:arcade/invoice_index.dart';
 import 'package:arcade/platforms/linux/certificate_crypto.dart';
@@ -143,14 +144,16 @@ void main() {
       const updatedEmail = 'updated@example.invalid';
       const updatedMobile = '+5491112345678';
       expect((await app.invoiceContact(invoice))?.mobile, isNull);
-      await app.updateClient(Client(
-        id: client.id,
-        taxId: client.taxId,
-        name: client.name,
-        address: client.address,
-        email: updatedEmail,
-        mobile: updatedMobile,
-      ));
+      await app.updateClient(
+        Client(
+          id: client.id,
+          taxId: client.taxId,
+          name: client.name,
+          address: client.address,
+          email: updatedEmail,
+          mobile: updatedMobile,
+        ),
+      );
       final currentContact = await app.invoiceContact(invoice);
       expect(currentContact?.email, updatedEmail);
       expect(currentContact?.mobile, updatedMobile);
@@ -199,6 +202,21 @@ void main() {
       expect((await app.checkArcaCertificate())?.cuit, cuit);
       final page = await (await app.syncInvoices()).page(InvoiceFilter());
       expect(page.invoices, hasLength(2));
+      expect(isDemoCuit(demoProfileCuit), isTrue);
+      final originalProducts = (await app.products()).length;
+      await seedDemoExamples(app);
+      await seedDemoExamples(app);
+      expect(await app.clients(), hasLength(3));
+      expect(await app.products(), hasLength(originalProducts + 2));
+      expect(
+        (await (await app.cachedInvoices()).page(InvoiceFilter())).invoices,
+        hasLength(4),
+      );
+      final hits = await const DemoClientNameProvider().search('bbva');
+      expect(
+        (await app.padron!.findByTaxId(hits.matches.single.taxId)).single.name,
+        'BBVA (demo)',
+      );
       expect(await normal.readAsString(), 'production sentinel');
       expect(await File(p.join(drive.path, 'files.json')).exists(), isTrue);
     },

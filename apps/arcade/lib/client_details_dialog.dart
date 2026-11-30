@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:billing_domain/billing_domain.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'client_time_zone.dart';
+import 'client_phone_field.dart';
 import 'ui_words.dart';
 
 Future<Client?> showClientDetails(
@@ -25,7 +25,6 @@ Future<Client?> showClientDetails(
   var mobile = client.mobile;
   var gender = client.gender;
   var title = client.title;
-  var timeZone = client.timeZone;
   var group = client.group;
   return showDialog<Client>(
     context: context,
@@ -38,18 +37,25 @@ Future<Client?> showClientDetails(
           key: form,
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
             children: [
-              CopyableText(child: UiText('CUIT/CUIL ${client.taxId ?? ''}')),
-              InputDecorator(
-                decoration: const InputDecoration(
-                  label: UiText('Tipo de persona'),
+              if (client.taxId?.isNotEmpty == true || personType != null)
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (client.taxId case final taxId? when taxId.isNotEmpty)
+                      CopyableText(child: UiText('CUIT/CUIL $taxId')),
+                    if (personType != null)
+                      Chip(
+                        label: UiText(
+                          individual ? 'Persona física' : 'Persona jurídica',
+                        ),
+                      ),
+                  ],
                 ),
-                child: UiText(switch (personType) {
-                  ClientPersonType.individual => 'Persona física',
-                  ClientPersonType.company => 'Persona jurídica',
-                  null => 'Sin consultar',
-                }),
-              ),
               if (individual) ...[
                 TextFormField(
                   initialValue: firstName ?? (lastName == null ? name : ''),
@@ -80,6 +86,42 @@ Future<Client?> showClientDetails(
                       : null,
                   onSaved: (value) => name = value!.trim(),
                 ),
+              if (!company) ...[
+                DropdownButtonFormField<String>(
+                  initialValue: gender?.name ?? '',
+                  isExpanded: true,
+                  decoration: const InputDecoration(),
+                  items: const [
+                    DropdownMenuItem(value: '', child: UiText('Género')),
+                    DropdownMenuItem(
+                      value: 'masculine',
+                      child: UiText('Masculino'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'feminine',
+                      child: UiText('Femenino'),
+                    ),
+                  ],
+                  onChanged: (value) => gender = ClientGender.values
+                      .where((entry) => entry.name == value)
+                      .firstOrNull,
+                ),
+                TextFormField(
+                  initialValue: title,
+                  decoration: const InputDecoration(
+                    label: UiText('Titulación (opcional)'),
+                    hintText: 'Dr., Dra., Lic.',
+                    counterText: '',
+                  ),
+                  maxLength: 80,
+                  onSaved: (value) => title = _optionalClientField(value),
+                ),
+              ],
+              const Divider(),
+              UiText(
+                'Contacto',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
               TextFormField(
                 initialValue: address,
                 decoration: const InputDecoration(label: UiText('Domicilio')),
@@ -100,74 +142,20 @@ Future<Client?> showClientDetails(
                 },
                 onSaved: (value) => email = value?.trim(),
               ),
-              TextFormField(
-                initialValue: mobile,
-                decoration: const InputDecoration(
-                  label: UiText('Celular (opcional)'),
-                ),
-                keyboardType: TextInputType.phone,
-                onSaved: (value) => mobile = value?.trim(),
+              ClientPhoneField(
+                initial: client.mobile,
+                onSaved: (value) => mobile = value,
               ),
-              if (!company) ...[
-                DropdownButtonFormField<String>(
-                  initialValue: gender?.name ?? '',
-                  decoration: const InputDecoration(
-                    label: UiText('Género (opcional)'),
-                  ),
-                  items: const [
-                    DropdownMenuItem(
-                      value: '',
-                      child: UiText('Sin especificar'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'masculine',
-                      child: UiText('Masculino'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'feminine',
-                      child: UiText('Femenino'),
-                    ),
-                  ],
-                  onChanged: (value) => gender = ClientGender.values
-                      .where((entry) => entry.name == value)
-                      .firstOrNull,
-                ),
-                TextFormField(
-                  initialValue: title,
-                  decoration: const InputDecoration(
-                    label: UiText('Titulación (opcional)'),
-                    hintText: 'Dr., Dra., Lic.',
-                  ),
-                  maxLength: 80,
-                  onSaved: (value) => title = _optionalClientField(value),
+              if (groups.isNotEmpty) ...[
+                const Divider(),
+                ClientGroupField(
+                  groups: groups,
+                  initialPath: group,
+                  emptyLabel: 'Sin grupo',
+                  label: 'Grupo',
+                  onChanged: (value) => group = value,
                 ),
               ],
-              TextFormField(
-                initialValue: timeZone,
-                decoration: const InputDecoration(
-                  label: UiText('Zona horaria (opcional)'),
-                  hintText: 'America/Argentina/Buenos_Aires',
-                ),
-                autocorrect: false,
-                validator: (value) {
-                  final zone = _optionalClientField(value);
-                  return zone == null || isClientTimeZone(zone)
-                      ? null
-                      : uiWords(
-                          context,
-                          'Ingresá una zona horaria IANA válida.',
-                        );
-                },
-                onSaved: (value) => timeZone = _optionalClientField(value),
-              ),
-              const SizedBox(height: 12),
-              ClientGroupField(
-                groups: groups,
-                initialPath: group,
-                emptyLabel: 'Sin grupo',
-                label: 'Grupo',
-                onChanged: (value) => group = value,
-              ),
             ],
           ),
         ),
@@ -198,7 +186,6 @@ Future<Client?> showClientDetails(
                 mobile: mobile,
                 gender: gender,
                 title: title,
-                timeZone: timeZone,
                 group: group,
               ),
             );

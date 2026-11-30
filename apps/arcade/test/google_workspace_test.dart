@@ -310,7 +310,6 @@ void main() {
         '',
         'feminine',
         'Dra.',
-        'Europe/Madrid',
         'Ana María',
         'García López',
         'individual',
@@ -539,7 +538,6 @@ void main() {
       'mobile': '+5491100000000',
       'gender': 'feminine',
       'title': 'Dra.',
-      'time_zone': 'Europe/Madrid',
       'first_name': 'Ana María',
       'last_name': 'García López',
       'person_type': 'individual',
@@ -561,10 +559,21 @@ void main() {
       clientId: (row: original, local: original, base: '', insert: true),
     });
     expect(same.accepted[clientId], base);
+    // A client record written by an older app may still contain this field.
+    final recordId = clientRecord['id'] as String;
+    final legacyJson = jsonEncode({
+      ...jsonDecode(contents[recordId]!) as Map<String, dynamic>,
+      'time_zone': 'Europe/Madrid',
+    });
+    contents[recordId] = legacyJson;
+    clientRecord['md5Checksum'] = md5
+        .convert(utf8.encode(legacyJson))
+        .toString();
     final updated = await drive.syncCatalog(folderId, 'clients', fromDrive, {
       clientId: (row: changed, local: changed, base: base, insert: false),
     });
     expect(updated.rows.single, changed);
+    expect(jsonDecode(contents[recordId]!), isNot(contains('time_zone')));
     final remoteEdit = [...changed]..[1] = 'Cambio justo antes de guardar';
     beforeCatalogLookup = () {
       final payload = encodeCatalogRecord('clients', remoteEdit);

@@ -267,10 +267,7 @@ class _TemplateHelpButton extends StatelessWidget {
                   r'$TITULACION',
                   'Título del cliente, como Dra. Puede quedar vacío.',
                 ),
-                (
-                  r'$SALUDO',
-                  'Saludo según la hora local del cliente. Usa la hora argentina si no hay zona horaria.',
-                ),
+                (r'$SALUDO', 'Saludo según la hora local del dispositivo.'),
                 (
                   r'$FISICA',
                   'El padrón identifica al cliente como persona física.',

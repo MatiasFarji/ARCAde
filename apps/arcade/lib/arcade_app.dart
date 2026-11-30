@@ -19,11 +19,14 @@ import 'billing_statistics.dart';
 import 'billing_period_fields.dart';
 import 'bulk_billing.dart';
 import 'client_lookup.dart';
+import 'client_search/dateas_provider.dart';
 import 'catalog_conflict_dialog.dart';
 import 'storage/catalog_sync.dart';
 import 'client_details_dialog.dart';
 import 'diagnostics.dart';
 import 'demo/demo_identity.dart';
+import 'demo/demo_examples.dart';
+import 'onboarding.dart';
 import 'email_templates.dart';
 import 'template_catalog.dart';
 import 'message_template_preview.dart';
@@ -59,6 +62,8 @@ class ArcadeApp extends StatefulWidget {
     this.systemLanguage = 'es',
     this.demoMode = false,
     this.onDemoModeChanged,
+    this.initialGuide,
+    this.onGuideChanged,
   });
 
   final DraftRepository repository;
@@ -70,6 +75,8 @@ class ArcadeApp extends StatefulWidget {
   final String systemLanguage;
   final bool demoMode;
   final Future<void> Function(bool)? onDemoModeChanged;
+  final String? initialGuide;
+  final ValueChanged<String>? onGuideChanged;
 
   @override
   State<ArcadeApp> createState() => _ArcadeAppState();
@@ -105,6 +112,16 @@ class _ArcadeAppState extends State<ArcadeApp> {
       supportedLocales: const [Locale('es', 'AR'), Locale('en', 'US')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: ThemeData(
+        textTheme: const TextTheme(
+          bodyMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          bodyLarge: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+          titleMedium: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          titleLarge: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+          labelLarge: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          bodySmall: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          titleSmall: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          labelMedium: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+        ),
         colorScheme: scheme,
         cardTheme: CardThemeData(
           margin: EdgeInsets.zero,
@@ -132,6 +149,8 @@ class _ArcadeAppState extends State<ArcadeApp> {
               releaseUpdates: updates,
               demoMode: widget.demoMode,
               onDemoModeChanged: widget.onDemoModeChanged,
+              initialGuide: widget.initialGuide,
+              onGuideChanged: widget.onGuideChanged,
               language: _language,
               onLanguage: (value) {
                 if (value != _language) setState(() => _language = value);
@@ -172,6 +191,8 @@ class _Workspace extends StatefulWidget {
     required this.onLanguage,
     required this.demoMode,
     this.onDemoModeChanged,
+    this.initialGuide,
+    this.onGuideChanged,
   });
   final DraftRepository repository;
   final Workspace? workspace;
@@ -182,6 +203,8 @@ class _Workspace extends StatefulWidget {
   final ValueChanged<String> onLanguage;
   final bool demoMode;
   final Future<void> Function(bool)? onDemoModeChanged;
+  final String? initialGuide;
+  final ValueChanged<String>? onGuideChanged;
 
   @override
   State<_Workspace> createState() => _WorkspaceState();
@@ -190,6 +213,296 @@ class _Workspace extends StatefulWidget {
 class _WorkspaceState extends State<_Workspace> {
   _Section _section = _Section.invoices;
   bool _showMoreSections = false;
+  final _guideOverlay = GlobalKey<GuideOverlayState>();
+  final _guideTargets = {
+    for (final step in GuideStep.values) step: GlobalKey(),
+  };
+  late GuideStep _guideProgress =
+      GuideStep.values.asNameMap()[widget.initialGuide?.split(':').last] ??
+      GuideStep.drive;
+  late bool _guiding =
+      widget.initialGuide != null &&
+      !widget.initialGuide!.startsWith('paused:') &&
+      GuideStep.values.asNameMap().containsKey(
+        widget.initialGuide!.split(':').last,
+      );
+  bool _guidePrompt = false;
+  bool _guideStarted = false;
+  late bool _resumePractice =
+      !widget.demoMode && (widget.initialGuide?.contains('practice:') ?? false);
+  late bool _practice = _guiding && _resumePractice;
+  final _bulkGuideCell = GlobalKey();
+  final _invoiceSelectionTarget = GlobalKey();
+  final _invoiceConfirmationTarget = GlobalKey();
+  InvoiceSelection? _invoiceSelection;
+  bool _bulkGuideHasClients = false;
+  bool _practicedDouble = false;
+  bool _practicedTriple = false;
+  bool _seedingDemo = false;
+
+  GuideStep get _guideStep {
+    if (_demo) return GuideStep.invoice;
+    if (!_connection.allowsEdits) return GuideStep.drive;
+    if (_profileRequired) return GuideStep.profile;
+    if (!_hasValidArca || _configuredArcadePoint == null) return GuideStep.arca;
+    if (_guideProgress.index <= GuideStep.settings.index ||
+        (!widget.demoMode &&
+            !_practice &&
+            _guideProgress.index > GuideStep.backup.index)) {
+      return _availableOverview.firstOrNull ?? GuideStep.backup;
+    }
+    return _guideProgress;
+  }
+
+  bool get _hasSendingSettings =>
+      widget.demoMode ||
+      _whatsappPairingWorkspace != null ||
+      _gmailWorkspace != null &&
+          (_gmailLinked || _connection.status == ConnectionStatus.linked);
+
+  List<GuideStep> get _availableOverview => [
+    if (_hasSendingSettings && _connection.allowsEdits) GuideStep.settings,
+    if (_statisticsWorkspace != null && _connection.allowsEdits)
+      GuideStep.statistics,
+    if (!_demo && _connection.allowsEdits) GuideStep.sync,
+    if (_connection.status == ConnectionStatus.linked) GuideStep.backup,
+  ];
+
+  bool _isOverview(GuideStep step) =>
+      step.index >= GuideStep.settings.index &&
+      step.index <= GuideStep.backup.index;
+
+  void _continueOverview() {
+    final next = _availableOverview
+        .where((step) => step.index > _guideStep.index)
+        .firstOrNull;
+    if (next != null) {
+      _guideTo(next);
+    } else {
+      _finishOverview();
+    }
+  }
+
+  void _finishOverview() {
+    if (widget.demoMode) {
+      unawaited(_startDemoPractice());
+    } else {
+      _endGuide();
+    }
+  }
+
+  void _guideTo(GuideStep step) {
+    if (!mounted) return;
+    if (step == GuideStep.bulk && _guideProgress != step) {
+      _bulkGuideHasClients = false;
+      _practicedDouble = false;
+      _practicedTriple = false;
+    }
+    setState(() {
+      _guiding = true;
+      _guideProgress = step;
+    });
+    widget.onGuideChanged?.call(
+      _practice ? 'practice:${step.name}' : step.name,
+    );
+    _select(switch (_guideStep) {
+      GuideStep.invoice ||
+      GuideStep.send ||
+      GuideStep.export => _Section.invoices,
+      GuideStep.bulk => _Section.bulk,
+      GuideStep.template => _Section.templates,
+      _ => _Section.settings,
+    });
+  }
+
+  void _endGuide({bool paused = false}) {
+    final progress = _practice
+        ? 'practice:${_guideProgress.name}'
+        : _guideProgress.name;
+    setState(() {
+      _resumePractice = paused && _practice;
+      if (_practice) _bulkGuideHasClients = false;
+      if (!paused) _guideProgress = GuideStep.settings;
+      _guiding = false;
+      _practice = false;
+    });
+    widget.onGuideChanged?.call(paused ? 'paused:$progress' : 'done');
+    if (paused) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            content: UiText('Tocá ? en Configuración para reanudar la guía.'),
+          ),
+        );
+    } else {
+      _notice('Guía completada.');
+    }
+  }
+
+  Future<void> _chooseGuideMode() async {
+    if (_guidePrompt || !_canSwitchMode) return;
+    _guidePrompt = true;
+    _guideStarted = true;
+    final demo = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const UiText('¿Cómo querés empezar?'),
+        content: const UiText(
+          'En modo demo practicás con datos de ejemplo y envíos simulados. '
+          'En modo real configurás tus cuentas y podés recorrer la facturación sin emitir.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const UiText('Modo real'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const UiText('Modo demo'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    _guidePrompt = false;
+    if (demo == null) {
+      _endGuide(paused: true);
+      return;
+    }
+    _guideTo(GuideStep.drive);
+    if (demo != widget.demoMode) await _toggleDemo(demo);
+  }
+
+  Future<void> _startDemoPractice({bool advance = true}) async {
+    final workspace = widget.workspace;
+    if (!widget.demoMode || workspace == null || _seedingDemo) return;
+    setState(() => _seedingDemo = true);
+    try {
+      await _syncJob;
+      final seeded = await seedDemoExamples(workspace);
+      if (!mounted) return;
+      setState(() {
+        _reloadLocal();
+        _issued = Future.value(seeded);
+      });
+      if (advance && _guiding) _guideTo(GuideStep.invoice);
+    } on WorkspaceFailure catch (error) {
+      if (mounted) _notice(error.message);
+    } on Exception {
+      if (mounted) _notice('No se pudieron cargar los ejemplos de la demo.');
+    } finally {
+      if (mounted) setState(() => _seedingDemo = false);
+    }
+  }
+
+  void _bulkGuideTap(int taps, int clients) {
+    if (!_guiding || _guideStep != GuideStep.bulk || clients < 2) return;
+    setState(() {
+      _practicedDouble |= taps == 2;
+      _practicedTriple |= taps == 3;
+    });
+    if (_practicedDouble && _practicedTriple) {
+      if (_practice) {
+        _endGuide();
+      } else {
+        _guideTo(GuideStep.template);
+        unawaited(_checkGuideTemplate());
+      }
+    }
+  }
+
+  Future<void> _simulateDelivery(
+    List<IssuedInvoice> invoices,
+    TemplateKind kind,
+  ) async {
+    if (!widget.demoMode || !_canEdit || invoices.isEmpty) return;
+    final whatsapp = kind == TemplateKind.whatsapp;
+    final workspace = _templateWorkspace;
+    final profile = _profiles?.activeProfile;
+    final List<DocumentTemplate> templates;
+    try {
+      templates = templatesForKind(
+        kind,
+        widget.language,
+        await workspace?.templates() ?? [],
+      );
+    } on Exception {
+      if (mounted) _notice('No se pudieron cargar las plantillas.');
+      return;
+    }
+    if (!mounted || profile != _profiles?.activeProfile) return;
+    var template = templates.last;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: UiText(
+            whatsapp
+                ? 'Enviar comprobantes por WhatsApp'
+                : 'Enviar comprobantes por email',
+          ),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const UiText(
+                'Se simulará el envío de los comprobantes seleccionados.',
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: template.id,
+                isExpanded: true,
+                decoration: const InputDecoration(label: UiText('Plantilla')),
+                items: [
+                  for (final option in templates)
+                    DropdownMenuItem(
+                      value: option.id,
+                      child: Text(option.label),
+                    ),
+                ],
+                onChanged: (id) => update(() {
+                  template = templates.firstWhere((option) => option.id == id);
+                }),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                renderInvoiceEmail(
+                  template.body,
+                  Client(id: 'demo-preview', name: invoices.first.customer),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const UiText('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const UiText('Simular envío'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || confirmed != true || profile != _profiles?.activeProfile)
+      return;
+    _notice(
+      '${uiWords(context, 'Envío simulado')} · ${whatsapp ? 'WhatsApp' : 'Gmail'} · ${invoices.length}',
+    );
+    if (_guiding && _guideStep == GuideStep.send && whatsapp) {
+      _guideTo(GuideStep.export);
+    }
+  }
+
+  bool _demoGmail = false;
+  bool _demoWhatsApp = false;
+
   bool _switchingMode = false;
   late Future<List<InvoiceDraft>> _drafts = _track(widget.repository.list());
   Future<List<List<String>>> _clientGroups = Future.value(const []);
@@ -460,6 +773,7 @@ class _WorkspaceState extends State<_Workspace> {
     if (profiles == null ||
         _checking ||
         _switchingMode ||
+        _seedingDemo ||
         _foregroundIssuance ||
         _bulkIssuing ||
         _savingConfiguration ||
@@ -559,6 +873,7 @@ class _WorkspaceState extends State<_Workspace> {
         enabled:
             !_checking &&
             !_switchingMode &&
+            !_seedingDemo &&
             !_choosingProfile &&
             _connection.status == ConnectionStatus.linked,
         onSelected: _chooseProfile,
@@ -642,6 +957,7 @@ class _WorkspaceState extends State<_Workspace> {
   bool get _demo => widget.workspace == null;
   bool get _canSwitchMode =>
       !_switchingMode &&
+      !_seedingDemo &&
       !_checking &&
       !_restoringAtStartup &&
       !_checkingArcaCertificate &&
@@ -681,6 +997,7 @@ class _WorkspaceState extends State<_Workspace> {
 
   bool get _canEdit =>
       !_switchingMode &&
+      !_seedingDemo &&
       (_demo ||
           (!_checking &&
               !_maintainingCsv &&
@@ -697,7 +1014,11 @@ class _WorkspaceState extends State<_Workspace> {
       unawaited(_loadGmail());
       _clients = Future.value([]);
       _clientGroups = Future.value(const []);
-      unawaited(_restoreAtStartup());
+      unawaited(
+        _restoreAtStartup().whenComplete(() {
+          if (mounted && _guiding) _guideTo(_guideProgress);
+        }),
+      );
     } else {
       _loadInitialInvoices();
     }
@@ -1079,6 +1400,7 @@ class _WorkspaceState extends State<_Workspace> {
     final workspace = widget.workspace;
     if (workspace == null ||
         _switchingMode ||
+        _seedingDemo ||
         _profileRequired ||
         !_connection.allowsEdits ||
         _foregroundIssuance ||
@@ -1242,6 +1564,10 @@ class _WorkspaceState extends State<_Workspace> {
     final changed = selected != _section;
     setState(() {
       _section = selected;
+      if (changed) {
+        _bulkGuideHasClients = false;
+        _invoiceSelection = null;
+      }
       _showMoreSections = false;
       final workspace = widget.workspace;
       if (changed && workspace != null && _startupProfile == null) {
@@ -1332,6 +1658,8 @@ class _WorkspaceState extends State<_Workspace> {
       return;
     }
     if (!mounted || !_canEdit) return;
+    final guided = !_demo && _guiding && _guideStep == GuideStep.invoice;
+    final rehearsal = _practice;
     final padron = widget.padron ?? widget.workspace?.padron;
     final workspace = widget.workspace;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -1353,15 +1681,23 @@ class _WorkspaceState extends State<_Workspace> {
           billingStatistics: _useBillingStatistics
               ? _statisticsWorkspace?.billingStatistics
               : null,
-          demo: _demo,
+          demo: _demo || widget.demoMode,
+          guided: guided,
+          onGuidePause: guided ? () => _endGuide(paused: true) : null,
+          rehearsal: rehearsal,
           padron: padron,
           trace: _diagnostics.record,
           issue:
               workspace == null || _connection.status != ConnectionStatus.linked
               ? null
               : (draft) async {
-                  authorized = await _issueInvoiceC(workspace, draft);
-                  return authorized != null;
+                  authorized = await _issueInvoiceC(
+                    workspace,
+                    draft,
+                    guided: guided,
+                    rehearsal: rehearsal,
+                  );
+                  return rehearsal || authorized != null;
                 },
         ),
       ),
@@ -1369,6 +1705,11 @@ class _WorkspaceState extends State<_Workspace> {
     if (!mounted) return;
     if (authorized case final result?) {
       await _showIssuedInvoice(result);
+      if (mounted && guided && _guiding) _guideTo(GuideStep.bulk);
+      return;
+    }
+    if (rehearsal) {
+      if (guided && _guiding) _guideTo(GuideStep.bulk);
       return;
     }
     if (draft == null) return;
@@ -1411,9 +1752,11 @@ class _WorkspaceState extends State<_Workspace> {
 
   Future<InvoiceIssueResult?> _issueInvoiceC(
     Workspace workspace,
-    InvoiceDraft draft,
-  ) async {
-    if (_foregroundIssuance) return null;
+    InvoiceDraft draft, {
+    bool guided = false,
+    bool rehearsal = false,
+  }) async {
+    if (_foregroundIssuance || _practice && !rehearsal) return null;
     _foregroundIssuance = true;
     try {
       await _syncJob;
@@ -1435,6 +1778,9 @@ class _WorkspaceState extends State<_Workspace> {
         context: context,
         builder: (_) => InvoiceCDialog(
           draft: draft,
+          guided: guided,
+          rehearsal: rehearsal,
+          demo: widget.demoMode,
           point: point,
           vat: vat,
           requiresVat: requiresVat,
@@ -1444,7 +1790,7 @@ class _WorkspaceState extends State<_Workspace> {
           receiverDetails: receiverDetails,
         ),
       );
-      if (!mounted || details == null) return null;
+      if (!mounted || details == null || rehearsal) return null;
       return await workspace.issueInvoiceC(draft, details);
     } on WorkspaceFailure catch (error) {
       if (mounted) _notice(error.message);
@@ -1602,7 +1948,13 @@ class _WorkspaceState extends State<_Workspace> {
     }
     final found = await showDialog<Client>(
       context: context,
-      builder: (_) => ClientLookup(padron: padron, trace: _diagnostics.record),
+      builder: (_) => ClientLookup(
+        padron: padron,
+        trace: _diagnostics.record,
+        nameProviders: widget.demoMode
+            ? const [DemoClientNameProvider()]
+            : const [DateasProvider()],
+      ),
     );
     if (found == null || !mounted) return;
     await _changeClients(() async {
@@ -1896,6 +2248,7 @@ class _WorkspaceState extends State<_Workspace> {
   }
 
   Future<void> _loadGmail() async {
+    if (widget.demoMode) return;
     try {
       final sender = await _gmailWorkspace?.gmailSender();
       if (mounted && !_gmailBusy) setState(() => _gmailSender = sender);
@@ -2156,6 +2509,7 @@ class _WorkspaceState extends State<_Workspace> {
       switch (widget.workspace) {
         WhatsAppPairingWorkspace pairing
             when !kIsWeb &&
+                !widget.demoMode &&
                 !_demo &&
                 !_profileRequired &&
                 _connection.status == ConnectionStatus.linked =>
@@ -2187,17 +2541,15 @@ class _WorkspaceState extends State<_Workspace> {
           );
         }
         final address = snapshot.data;
-        return ListTile(
-          title: UiText(address == null ? 'WhatsApp' : 'WhatsApp vinculado'),
-          trailing: TextButton(
-            onPressed: _checking || _whatsappBusy
-                ? null
-                : address == null
-                ? () => _configureWhatsApp(pairing)
-                : () => _unlinkWhatsApp(pairing),
-            child: UiText(
-              address == null ? 'Configurar WhatsApp' : 'Desvincular WhatsApp',
-            ),
+        return OutlinedButton(
+          onPressed: _checking || _whatsappBusy
+              ? null
+              : address == null
+              ? () => _configureWhatsApp(pairing)
+              : () => _unlinkWhatsApp(pairing),
+          child: UiText(
+            address == null ? 'Configurar WhatsApp' : 'Desvincular WhatsApp',
+            textAlign: TextAlign.center,
           ),
         );
       },
@@ -2314,7 +2666,7 @@ class _WorkspaceState extends State<_Workspace> {
   }
 
   Future<void> _offerInvoiceDelivery(List<IssuedInvoice> invoices) async {
-    if (invoices.isEmpty) return;
+    if (invoices.isEmpty || widget.demoMode) return;
     if (_configuredWhatsApp == null) {
       await _offerInvoiceEmail(invoices);
       return;
@@ -2539,19 +2891,30 @@ class _WorkspaceState extends State<_Workspace> {
           OutlinedButton.icon(
             icon: Icon(icon),
             label: UiText(name),
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (_) => TemplateCatalog(
-                kind: kind,
-                title: name,
-                language: widget.language,
-                workspace: _canEdit ? _templateWorkspace : null,
-                cachedTemplates: _startupProfile?.templates,
-                onChanged: () => unawaited(_syncNow()),
-                conflicts: _catalogConflicts,
-                onReviewConflict: _reviewCatalogConflict,
-              ),
-            ),
+            key: kind == TemplateKind.whatsapp
+                ? _guideTargets[GuideStep.template]
+                : null,
+            onPressed: () async {
+              await showDialog<void>(
+                context: context,
+                builder: (_) => TemplateCatalog(
+                  kind: kind,
+                  title: name,
+                  language: widget.language,
+                  workspace: _canEdit ? _templateWorkspace : null,
+                  cachedTemplates: _startupProfile?.templates,
+                  onChanged: () => unawaited(_syncNow()),
+                  conflicts: _catalogConflicts,
+                  onReviewConflict: _reviewCatalogConflict,
+                ),
+              );
+              if (mounted &&
+                  _guiding &&
+                  _guideStep == GuideStep.template &&
+                  kind == TemplateKind.whatsapp) {
+                await _checkGuideTemplate();
+              }
+            },
           ),
         OutlinedButton.icon(
           icon: const Icon(Icons.download_outlined),
@@ -2569,6 +2932,25 @@ class _WorkspaceState extends State<_Workspace> {
       ],
     ),
   );
+
+  Future<void> _checkGuideTemplate() async {
+    try {
+      final templates = await _templateWorkspace?.templates() ?? [];
+      if (mounted &&
+          _guiding &&
+          _guideStep == GuideStep.template &&
+          templates.any(
+            (item) =>
+                item.kind == TemplateKind.whatsapp &&
+                !isDefaultTemplate(item.id),
+          )) {
+        _guideTo(GuideStep.send);
+      }
+    } on Exception {
+      if (mounted)
+        _notice('No se pudieron revisar las plantillas de WhatsApp.');
+    }
+  }
 
   bool _exportingInvoices = false;
 
@@ -2617,6 +2999,7 @@ class _WorkspaceState extends State<_Workspace> {
             ) &&
             mounted) {
           _notice('Exportación guardada.');
+          if (_guiding && _guideStep == GuideStep.export) _endGuide();
         }
         return;
       }
@@ -2634,7 +3017,10 @@ class _WorkspaceState extends State<_Workspace> {
         if (parts.length == 1 && !kIsWeb) {
           try {
             await Clipboard.setData(ClipboardData(text: parts.single));
-            if (mounted) _notice('Copiado al portapapeles.');
+            if (mounted) {
+              _notice('Copiado al portapapeles.');
+              if (_guiding && _guideStep == GuideStep.export) _endGuide();
+            }
           } catch (_) {
             if (mounted) _notice('No se pudo copiar al portapapeles.');
           }
@@ -2643,6 +3029,7 @@ class _WorkspaceState extends State<_Workspace> {
         }
       } else if (await saveInvoiceExport(format, text: text) && mounted) {
         _notice('Exportación guardada.');
+        if (_guiding && _guideStep == GuideStep.export) _endGuide();
       }
     } on WorkspaceFailure catch (failure) {
       if (mounted) _notice(failure.message);
@@ -2929,6 +3316,8 @@ class _WorkspaceState extends State<_Workspace> {
     Workspace workspace, {
     bool allowCertificateDownload = false,
   }) {
+    final followingSetupGuide =
+        _guiding && _visibleSection == _Section.settings;
     _verifiedArca = null;
     _issuerDetailsConfigured = null;
     _configuredArcadePoint = null;
@@ -2982,6 +3371,18 @@ class _WorkspaceState extends State<_Workspace> {
               _canDownloadCertificate = true;
             }
           });
+          if (point != null && widget.demoMode) {
+            await _startDemoPractice(advance: false);
+          }
+          if (mounted &&
+              identical(check, _arcaCertificate) &&
+              _guiding &&
+              point != null &&
+              (followingSetupGuide ||
+                  _guideProgress.index > GuideStep.backup.index)) {
+            _guideTo(_guideProgress);
+            if (_guideStep == GuideStep.template) await _checkGuideTemplate();
+          }
           _diagnostics.record(
             status == null
                 ? 'ARCA: certificado válido ausente.'
@@ -3338,38 +3739,82 @@ class _WorkspaceState extends State<_Workspace> {
     final width = MediaQuery.sizeOf(context).width;
     final sideMargin = width >= 720 ? 36.0 : 20.0;
     final isSettings = _visibleSection == _Section.settings;
+    if (!_guidePrompt &&
+        widget.initialGuide == null &&
+        widget.onGuideChanged != null &&
+        !_guiding &&
+        _canSwitchMode) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            widget.initialGuide == null &&
+            !_guiding &&
+            !_guidePrompt &&
+            !_guideStarted)
+          unawaited(_chooseGuideMode());
+      });
+    }
+    final guideStep = _guideStep;
+    final selection = _invoiceSelection;
+    final guidedInvoiceSelection =
+        selection != null &&
+            (selection.exporting
+                ? guideStep == GuideStep.export
+                : guideStep == GuideStep.send)
+        ? selection
+        : null;
+    final overview = _isOverview(guideStep);
+    final lastOverview =
+        guideStep == _availableOverview.lastOrNull ||
+        _availableOverview.isEmpty;
+    final guideSection = switch (guideStep) {
+      GuideStep.invoice ||
+      GuideStep.send ||
+      GuideStep.export => _Section.invoices,
+      GuideStep.bulk => _Section.bulk,
+      GuideStep.template => _Section.templates,
+      _ => _Section.settings,
+    };
     final content = SafeArea(
       top: false,
-      child: SingleChildScrollView(
-        key: PageStorageKey(_visibleSection),
-        padding: EdgeInsets.symmetric(horizontal: sideMargin, vertical: 24),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: isSettings ? 700 : 1100),
-            child: ValueListenableBuilder<List<CatalogConflict>>(
-              valueListenable: _catalogConflicts,
-              builder: (context, conflicts, _) => SizedBox(
-                width: double.infinity,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (conflicts.isNotEmpty && _canEdit)
-                      Center(
-                        child: TextButton.icon(
-                          onPressed: _showCatalogConflicts,
-                          icon: const Icon(Icons.sync_problem),
-                          label: UiText(
-                            '${uiWords(context, 'Cambios por revisar')} (${conflicts.length})',
+      child: NotificationListener<Notification>(
+        onNotification: (notification) {
+          if (notification is ScrollNotification ||
+              notification is SizeChangedLayoutNotification) {
+            _guideOverlay.currentState?.measure();
+          }
+          return false;
+        },
+        child: SingleChildScrollView(
+          key: PageStorageKey(_visibleSection),
+          padding: EdgeInsets.symmetric(horizontal: sideMargin, vertical: 24),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: isSettings ? 700 : 1100),
+              child: ValueListenableBuilder<List<CatalogConflict>>(
+                valueListenable: _catalogConflicts,
+                builder: (context, conflicts, _) => SizedBox(
+                  width: double.infinity,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (conflicts.isNotEmpty && _canEdit)
+                        Center(
+                          child: TextButton.icon(
+                            onPressed: _showCatalogConflicts,
+                            icon: const Icon(Icons.sync_problem),
+                            label: UiText(
+                              '${uiWords(context, 'Cambios por revisar')} (${conflicts.length})',
+                            ),
                           ),
                         ),
-                      ),
-                    if (widget.releaseUpdates case final updates?
-                        when !isSettings && updates.showNotice) ...[
-                      ReleaseUpdatePanel(updates, notice: true),
-                      const SizedBox(height: 16),
+                      if (widget.releaseUpdates case final updates?
+                          when !isSettings && updates.showNotice) ...[
+                        ReleaseUpdatePanel(updates, notice: true),
+                        const SizedBox(height: 16),
+                      ],
+                      _buildSection(),
                     ],
-                    _buildSection(),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -3379,58 +3824,142 @@ class _WorkspaceState extends State<_Workspace> {
     );
     return AbsorbPointer(
       absorbing: _switchingMode,
-      child: Scaffold(
-        appBar: AppBar(
-          title: _profiles == null
-              ? const UiText(
-                  'ARCAde',
-                  style: TextStyle(fontWeight: FontWeight.w800),
-                )
-              : Row(
-                  children: [
-                    Flexible(child: _profileSelector(_profiles!)),
-                    if (width >= 530)
-                      const UiText(
-                        'ARCAde',
-                        style: TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                  ],
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Scaffold(
+            appBar: AppBar(
+              title: _profiles == null
+                  ? const UiText(
+                      'ARCAde',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    )
+                  : Row(
+                      children: [
+                        Flexible(
+                          child: KeyedSubtree(
+                            key: _guideTargets[GuideStep.profile],
+                            child: _profileSelector(_profiles!),
+                          ),
+                        ),
+                        if (width >= 530)
+                          const UiText(
+                            'ARCAde',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                      ],
+                    ),
+              actions: [
+                if (isSettings)
+                  IconButton(
+                    tooltip: uiWords(context, 'Guía de inicio'),
+                    onPressed: () {
+                      if (_guiding) {
+                        _endGuide(paused: true);
+                      } else if (!_guideStarted &&
+                          widget.initialGuide == null &&
+                          widget.onDemoModeChanged != null) {
+                        unawaited(_chooseGuideMode());
+                      } else {
+                        _practice = _resumePractice;
+                        _guideTo(_guideProgress);
+                        if (_guideStep == GuideStep.template)
+                          unawaited(_checkGuideTemplate());
+                      }
+                    },
+                    icon: const Icon(Icons.help_outline),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 16),
+                  child: Chip(
+                    avatar: Icon(
+                      (_demo || widget.demoMode)
+                          ? Icons.science_outlined
+                          : Icons.cloud_outlined,
+                      size: 17,
+                    ),
+                    label: UiText(
+                      (_demo || widget.demoMode)
+                          ? 'Demostración'
+                          : _switchingProfile ||
+                                (_checkingArcaCertificate &&
+                                    _section == _Section.invoices)
+                          ? 'Cargando perfil'
+                          : _checking
+                          ? 'Verificando'
+                          : _connection.status.label,
+                    ),
+                  ),
                 ),
-          actions: [
-            Padding(
-              padding: const EdgeInsets.only(right: 16),
-              child: Chip(
-                avatar: Icon(
-                  (_demo || widget.demoMode)
-                      ? Icons.science_outlined
-                      : Icons.cloud_outlined,
-                  size: 17,
-                ),
-                label: UiText(
-                  (_demo || widget.demoMode)
-                      ? 'Demostración'
-                      : _switchingProfile ||
-                            (_checkingArcaCertificate &&
-                                _section == _Section.invoices)
-                      ? 'Cargando perfil'
-                      : _checking
-                      ? 'Verificando'
-                      : _connection.status.label,
-                ),
-              ),
+              ],
             ),
-          ],
-        ),
-        body: content,
-        bottomNavigationBar: _requiresSetup && _startupProfile == null
-            ? null
-            : _WorkspaceNavigation(
-                selected: _visibleSection,
-                expanded: _showMoreSections,
-                onSelect: _select,
-                onExpand: () =>
-                    setState(() => _showMoreSections = !_showMoreSections),
-              ),
+            body: content,
+            bottomNavigationBar: _requiresSetup && _startupProfile == null
+                ? null
+                : _WorkspaceNavigation(
+                    selected: _visibleSection,
+                    expanded: _showMoreSections,
+                    onSelect: _select,
+                    onExpand: () =>
+                        setState(() => _showMoreSections = !_showMoreSections),
+                  ),
+          ),
+          if (_guiding &&
+              !_restoringAtStartup &&
+              _visibleSection == guideSection)
+            GuideOverlay(
+              key: _guideOverlay,
+              target: overview && !_availableOverview.contains(guideStep)
+                  ? null
+                  : guideStep == GuideStep.bulk && _bulkGuideHasClients
+                  ? _bulkGuideCell
+                  : guidedInvoiceSelection != null
+                  ? guidedInvoiceSelection.ready
+                        ? _invoiceConfirmationTarget
+                        : _invoiceSelectionTarget
+                  : _guideTargets[guideStep],
+              message: _demo
+                  ? 'Creá un borrador de ejemplo y usá Simular emisión en Borradores.'
+                  : guidedInvoiceSelection != null
+                  ? guidedInvoiceSelection.exporting
+                        ? 'Seleccioná los comprobantes que querés exportar y tocá Confirmar.'
+                        : 'Seleccioná los comprobantes que querés enviar y tocá Confirmar.'
+                  : guideStep == GuideStep.bulk && _bulkGuideHasClients
+                  ? _practicedDouble
+                        ? 'Tocá tres veces la celda para copiar su valor a todos los grupos.'
+                        : _practicedTriple
+                        ? 'Tocá dos veces la celda para copiar su valor dentro del grupo.'
+                        : 'Elegí un producto en la primera celda y probá el doble y el triple toque.'
+                  : null,
+              step: guideStep,
+              onPause: () => _endGuide(paused: true),
+              continueLabel:
+                  _demo ||
+                      guideStep == GuideStep.bulk ||
+                      (overview && lastOverview && !widget.demoMode)
+                  ? 'Finalizar'
+                  : 'Continuar',
+              onContinue: _demo
+                  ? _endGuide
+                  : overview
+                  ? _seedingDemo
+                        ? null
+                        : _continueOverview
+                  : switch (guideStep) {
+                      GuideStep.bulk when _practice => _endGuide,
+                      _ => null,
+                    },
+              onSkip: overview && !lastOverview && !_seedingDemo
+                  ? _finishOverview
+                  : null,
+              onPractice: overview && !widget.demoMode && !_demo
+                  ? () {
+                      _practice = true;
+                      _guideTo(GuideStep.invoice);
+                    }
+                  : null,
+            ),
+        ],
       ),
     );
   }
@@ -3455,10 +3984,20 @@ class _WorkspaceState extends State<_Workspace> {
         onDelete: !_demo && _canEdit ? _deleteClient : null,
       ),
       _Section.bulk => BulkBilling(
+        key: ValueKey(_practice),
+        selectionKey: _guideTargets[GuideStep.bulk],
+        guideCellKey: _bulkGuideCell,
+        onGuideSelection: _guiding && _guideStep == GuideStep.bulk
+            ? (count) => setState(() => _bulkGuideHasClients = count >= 2)
+            : null,
+        onGuideTap: _guiding ? _bulkGuideTap : null,
         workspace: widget.workspace,
         loadCachedCatalog: _startupProfile?.loadBillingCatalog,
         statisticsEnabled: _useBillingStatistics,
-        onIssue: _canEdit && _connection.status == ConnectionStatus.linked
+        onIssue:
+            !_practice &&
+                _canEdit &&
+                _connection.status == ConnectionStatus.linked
             ? _issueBulk
             : null,
       ),
@@ -3498,6 +4037,7 @@ class _WorkspaceState extends State<_Workspace> {
           if (_canEdit)
             Center(
               child: FilledButton.icon(
+                key: _guideTargets[GuideStep.invoice],
                 onPressed: _newDraft,
                 icon: const Icon(Icons.add),
                 label: const UiText('Nuevo comprobante'),
@@ -3513,17 +4053,28 @@ class _WorkspaceState extends State<_Workspace> {
                 ? _refreshIssued
                 : _refreshInvoicesNow,
             credits: _credits,
-            onEmail:
-                _startupProfile == null &&
-                    _gmailLinked &&
-                    !_gmailBusy &&
-                    _connection.status == ConnectionStatus.linked
+            whatsappKey: _guideTargets[GuideStep.send],
+            selectionKey: _invoiceSelectionTarget,
+            confirmationKey: _invoiceConfirmationTarget,
+            onSelectionChanged: (selection) {
+              if (_invoiceSelection == selection) return;
+              setState(() => _invoiceSelection = selection);
+            },
+            exportKey: _guideTargets[GuideStep.export],
+            onEmail: widget.demoMode && (_demoGmail || _guiding)
+                ? (invoices) => _simulateDelivery(invoices, TemplateKind.email)
+                : _startupProfile == null &&
+                      _gmailLinked &&
+                      !_gmailBusy &&
+                      _connection.status == ConnectionStatus.linked
                 ? _offerInvoiceEmail
                 : null,
-            onWhatsApp:
-                _startupProfile == null &&
-                    _configuredWhatsApp != null &&
-                    !_whatsappBusy
+            onWhatsApp: widget.demoMode && (_demoWhatsApp || _guiding)
+                ? (invoices) =>
+                      _simulateDelivery(invoices, TemplateKind.whatsapp)
+                : _startupProfile == null &&
+                      _configuredWhatsApp != null &&
+                      !_whatsappBusy
                 ? _offerInvoiceWhatsApp
                 : null,
             onExport: _exportInvoices,
@@ -3546,6 +4097,10 @@ class _WorkspaceState extends State<_Workspace> {
         ],
       ),
       _Section.settings => _Settings(
+        driveKey: _guideTargets[GuideStep.drive]!,
+        arcaKey: _guideTargets[GuideStep.arca]!,
+        overviewKey: _guideTargets[GuideStep.settings]!,
+        backupKey: _guideTargets[GuideStep.backup]!,
         updatePanel: switch (widget.releaseUpdates) {
           final updates? => ReleaseUpdatePanel(updates),
           null => null,
@@ -3604,6 +4159,7 @@ class _WorkspaceState extends State<_Workspace> {
                 !_profileRequired &&
                 _connection.allowsEdits)
               SwitchListTile(
+                key: _guideTargets[GuideStep.statistics],
                 title: const UiText(
                   'Utilizar estadísticas para optimizar el uso',
                 ),
@@ -3620,6 +4176,7 @@ class _WorkspaceState extends State<_Workspace> {
         syncPanel: _demo || _profileRequired || !_connection.allowsEdits
             ? null
             : _SyncPanel(
+                key: _guideTargets[GuideStep.sync],
                 interval: _syncInterval,
                 syncing: _syncJob != null,
                 message: _syncMessage,
@@ -3627,29 +4184,38 @@ class _WorkspaceState extends State<_Workspace> {
                 onSync: _syncNow,
               ),
         connection: _connection,
-        gmailPanel:
-            _gmailWorkspace != null &&
-                (_gmailLinked || _connection.status == ConnectionStatus.linked)
-            ? Column(
-                children: [
-                  const UiText('Gmail'),
-                  if (_gmailBusy) const LinearProgressIndicator(),
-                  if (_gmailSender case final sender?) ...[
-                    const UiText('Gmail vinculado'),
-                    CopyableText(child: Text(sender)),
-                  ],
-                  TextButton(
-                    onPressed: _gmailBusy || _checking
-                        ? null
-                        : _changeGmailConnection,
-                    child: UiText(
-                      _gmailLinked ? 'Desvincular Gmail' : 'Configurar Gmail',
-                    ),
-                  ),
-                ],
+        gmailPanel: widget.demoMode && _connection.allowsEdits
+            ? OutlinedButton(
+                onPressed: () => setState(() => _demoGmail = !_demoGmail),
+                child: UiText(
+                  _demoGmail ? 'Desvincular Gmail' : 'Configurar Gmail',
+                  textAlign: TextAlign.center,
+                ),
+              )
+            : _gmailWorkspace != null &&
+                  (_gmailLinked ||
+                      _connection.status == ConnectionStatus.linked)
+            ? OutlinedButton(
+                onPressed: _gmailBusy || _checking
+                    ? null
+                    : _changeGmailConnection,
+                child: UiText(
+                  _gmailLinked ? 'Desvincular Gmail' : 'Configurar Gmail',
+                  textAlign: TextAlign.center,
+                ),
               )
             : null,
-        whatsappPanel: _whatsappPairingWorkspace == null
+        whatsappPanel: widget.demoMode && _connection.allowsEdits
+            ? OutlinedButton(
+                onPressed: () => setState(() => _demoWhatsApp = !_demoWhatsApp),
+                child: UiText(
+                  _demoWhatsApp
+                      ? 'Desvincular WhatsApp'
+                      : 'Configurar WhatsApp',
+                  textAlign: TextAlign.center,
+                ),
+              )
+            : _whatsappPairingWorkspace == null
             ? null
             : _whatsAppSettings(_whatsappPairingWorkspace!),
         onForceWhatsAppUnlink:
@@ -3803,7 +4369,11 @@ class _WorkspaceState extends State<_Workspace> {
     void Function(int index, String result) onIssued,
   ) async {
     final workspace = widget.workspace;
-    if (workspace == null || !_canEdit || _bulkIssuing || _foregroundIssuance)
+    if (workspace == null ||
+        _practice ||
+        !_canEdit ||
+        _bulkIssuing ||
+        _foregroundIssuance)
       return;
     _bulkIssuing = true;
     var issued = 0;
@@ -4247,7 +4817,7 @@ class _WorkspaceNavigation extends StatelessWidget {
                 UiText(
                   section.label,
                   textAlign: TextAlign.center,
-                  maxLines: section == _Section.bulk ? 2 : 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.labelMedium?.copyWith(
                     color: foreground,
@@ -4811,6 +5381,7 @@ class _Drafts extends StatelessWidget {
 
 class _SyncPanel extends StatefulWidget {
   const _SyncPanel({
+    super.key,
     required this.interval,
     required this.syncing,
     required this.message,
@@ -4918,6 +5489,10 @@ class _SyncPanelState extends State<_SyncPanel> {
 
 class _Settings extends StatelessWidget {
   const _Settings({
+    required this.driveKey,
+    required this.arcaKey,
+    required this.overviewKey,
+    required this.backupKey,
     required this.updatePanel,
     required this.syncPanel,
     required this.gmailPanel,
@@ -4959,6 +5534,10 @@ class _Settings extends StatelessWidget {
   final ValueListenable<Uri?>? googleAuthorization;
   final Widget preferences;
   final Widget? modeToggle;
+  final GlobalKey driveKey;
+  final GlobalKey arcaKey;
+  final GlobalKey overviewKey;
+  final GlobalKey backupKey;
   final bool demo;
   final bool demoMode;
   final WorkspaceConnection connection;
@@ -5075,123 +5654,170 @@ class _Settings extends StatelessWidget {
             padding: 0,
           )
         else
-          _panel(
-            context,
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.center,
+          SizeChangedLayoutNotifier(
+            child: Column(
+              key: driveKey,
               children: [
-                UiText(
-                  demoMode ? 'Google Drive simulado' : 'Google Drive',
-                  style: Theme.of(context).textTheme.titleLarge,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
-                CopyableText(
-                  child: UiText(
-                    connection.account == null
-                        ? connection.status.label
-                        : '${connection.status.label} · ${connection.account}',
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-                if (connection.message case final message?)
-                  CopyableText(
-                    child: UiText(message, textAlign: TextAlign.center),
-                  ),
-                if (checking) ...[
-                  const SizedBox(height: 12),
-                  const LinearProgressIndicator(),
-                  const SizedBox(height: 8),
-                  const UiText(
-                    'Procesando la solicitud de Google…',
-                    textAlign: TextAlign.center,
-                  ),
-                ] else ...[
-                  const SizedBox(height: 12),
-                  if (!configured) ...[
-                    const UiText(
-                      'Esta compilación necesita la configuración OAuth de escritorio de ARCAde.',
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  Wrap(
-                    alignment: WrapAlignment.center,
-                    spacing: 12,
-                    runSpacing: 8,
+                _panel(
+                  context,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      if (connection.status != ConnectionStatus.linked &&
-                          connection.status != ConnectionStatus.offline)
-                        FilledButton(
-                          onPressed: configured ? onLink : null,
-                          child: UiText(
-                            connection.account == null
-                                ? 'Vincular cuenta de Google'
-                                : 'Reconectar cuenta',
+                      UiText(
+                        demoMode ? 'Google Drive simulado' : 'Google Drive',
+                        style: Theme.of(context).textTheme.titleLarge,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 8),
+                      CopyableText(
+                        child: UiText(
+                          connection.account == null
+                              ? connection.status.label
+                              : '${connection.status.label} · ${connection.account}',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                      if (connection.message case final message?)
+                        CopyableText(
+                          child: UiText(message, textAlign: TextAlign.center),
+                        ),
+                      if (checking) ...[
+                        const SizedBox(height: 12),
+                        const LinearProgressIndicator(),
+                        const SizedBox(height: 8),
+                        const UiText(
+                          'Procesando la solicitud de Google…',
+                          textAlign: TextAlign.center,
+                        ),
+                      ] else ...[
+                        const SizedBox(height: 12),
+                        if (!configured) ...[
+                          const UiText(
+                            'Esta compilación necesita la configuración OAuth de escritorio de ARCAde.',
+                            textAlign: TextAlign.center,
                           ),
-                        ),
-                      if (connection.status == ConnectionStatus.linked &&
-                          !profileRequired) ...[
-                        OutlinedButton.icon(
-                          onPressed: onExportBackup,
-                          icon: const Icon(Icons.download_outlined),
-                          label: const UiText('Exportar respaldo ZIP'),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: onImportBackup,
-                          icon: const Icon(Icons.upload_outlined),
-                          label: const UiText('Importar respaldo ZIP'),
+                          const SizedBox(height: 8),
+                        ],
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 12,
+                          runSpacing: 8,
+                          children: [
+                            if (connection.status != ConnectionStatus.linked &&
+                                connection.status != ConnectionStatus.offline)
+                              FilledButton(
+                                onPressed: configured ? onLink : null,
+                                child: UiText(
+                                  connection.account == null
+                                      ? 'Vincular cuenta de Google'
+                                      : 'Reconectar cuenta',
+                                ),
+                              ),
+                            if (connection.status == ConnectionStatus.linked &&
+                                !profileRequired) ...[
+                              OutlinedButton.icon(
+                                key: backupKey,
+                                onPressed: onExportBackup,
+                                icon: const Icon(Icons.download_outlined),
+                                label: const UiText('Exportar respaldo ZIP'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: onImportBackup,
+                                icon: const Icon(Icons.upload_outlined),
+                                label: const UiText('Importar respaldo ZIP'),
+                              ),
+                            ],
+                            if (connection.canDisconnect)
+                              TextButton(
+                                onPressed: onDisconnect,
+                                child: const UiText(
+                                  'Desvincular de este dispositivo',
+                                ),
+                              ),
+                          ],
                         ),
                       ],
-                      if (connection.canDisconnect)
-                        TextButton(
-                          onPressed: onDisconnect,
-                          child: const UiText(
-                            'Desvincular de este dispositivo',
-                          ),
-                        ),
                     ],
                   ),
-                ],
+                ),
+                if (googleAuthorization case final authorization?)
+                  ValueListenableBuilder<Uri?>(
+                    valueListenable: authorization,
+                    builder: (context, url, _) => url == null
+                        ? const SizedBox.shrink()
+                        : _panel(
+                            context,
+                            Column(
+                              children: [
+                                const UiText(
+                                  'Si el navegador no se abre, copiá el enlace y pegalo en otro navegador.',
+                                  textAlign: TextAlign.center,
+                                ),
+                                const SizedBox(height: 8),
+                                OutlinedButton.icon(
+                                  icon: const Icon(Icons.copy),
+                                  label: const UiText(
+                                    'Copiar enlace de Google',
+                                  ),
+                                  onPressed: () async {
+                                    await Clipboard.setData(
+                                      ClipboardData(text: url.toString()),
+                                    );
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                            const SnackBar(
+                                              content: UiText('Enlace copiado'),
+                                            ),
+                                          );
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                  ),
               ],
             ),
           ),
-        if (googleAuthorization case final authorization?)
-          ValueListenableBuilder<Uri?>(
-            valueListenable: authorization,
-            builder: (context, url, _) => url == null
-                ? const SizedBox.shrink()
-                : _panel(
-                    context,
-                    Column(
+        if (gmailPanel != null || whatsappPanel != null)
+          KeyedSubtree(
+            key: overviewKey,
+            child: _panel(
+              context,
+              Column(
+                children: [
+                  UiText(
+                    'Configurar métodos de envío',
+                    style: Theme.of(context).textTheme.titleLarge,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButtonTheme(
+                    data: OutlinedButtonThemeData(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 54),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 8,
+                        ),
+                      ),
+                    ),
+                    child: Row(
                       children: [
-                        const UiText(
-                          'Si el navegador no se abre, copiá el enlace y pegalo en otro navegador.',
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 8),
-                        OutlinedButton.icon(
-                          icon: const Icon(Icons.copy),
-                          label: const UiText('Copiar enlace de Google'),
-                          onPressed: () async {
-                            await Clipboard.setData(
-                              ClipboardData(text: url.toString()),
-                            );
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: UiText('Enlace copiado'),
-                                ),
-                              );
-                            }
-                          },
-                        ),
+                        if (gmailPanel case final gmail?)
+                          Expanded(child: gmail),
+                        if (gmailPanel != null && whatsappPanel != null)
+                          const SizedBox(width: 8),
+                        if (whatsappPanel case final whatsapp?)
+                          Expanded(child: whatsapp),
                       ],
                     ),
                   ),
+                ],
+              ),
+            ),
           ),
-        if (gmailPanel case final gmail?) _panel(context, gmail),
-        if (whatsappPanel case final whatsapp?) _panel(context, whatsapp),
         if (profileRequired && connection.status == ConnectionStatus.linked)
           _panel(
             context,
@@ -5214,13 +5840,14 @@ class _Settings extends StatelessWidget {
               future: arcaCertificate,
               builder: (context, snapshot) {
                 final status = arcaCertificate == null ? null : snapshot.data;
-                final title = const UiText(
+                final title = UiText(
                   'Certificado de ARCA',
                   textAlign: TextAlign.center,
                 );
                 if (checking ||
                     snapshot.connectionState == ConnectionState.waiting) {
                   return ListTile(
+                    key: arcaKey,
                     title: title,
                     subtitle: const UiText(
                       'Verificando el certificado…',
@@ -5231,6 +5858,7 @@ class _Settings extends StatelessWidget {
                 if (snapshot.hasError) {
                   final error = snapshot.error;
                   return ListTile(
+                    key: arcaKey,
                     title: title,
                     subtitle: UiText(
                       error is WorkspaceFailure
@@ -5280,6 +5908,7 @@ class _Settings extends StatelessWidget {
                             if (connection.status == ConnectionStatus.linked &&
                                 arcadePoint == null)
                               TextButton(
+                                key: arcaKey,
                                 onPressed: onConfigureArca,
                                 child: const UiText('Configurar ARCA'),
                               ),
@@ -5291,6 +5920,7 @@ class _Settings extends StatelessWidget {
                 }
                 if (connection.status == ConnectionStatus.offline) {
                   return ListTile(
+                    key: arcaKey,
                     title: title,
                     subtitle: const UiText(
                       'Conectate a internet para recuperar o configurar el certificado.',
@@ -5299,6 +5929,7 @@ class _Settings extends StatelessWidget {
                   );
                 }
                 return ListTile(
+                  key: arcaKey,
                   title: title,
                   subtitle: const UiText(
                     'Configurar ARCA',

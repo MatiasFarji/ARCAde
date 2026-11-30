@@ -139,3 +139,9 @@ final class _ArcaPortalClient extends http.BaseClient {
     );
   }
 }
+
+Future<String?> readGuideState() =>
+    _mode.access((values) => values['guide'] as String?);
+
+Future<void> saveGuideState(String state) =>
+    _mode.access((values) => values['guide'] = state, write: true);

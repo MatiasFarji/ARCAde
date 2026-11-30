@@ -6,6 +6,7 @@ import 'package:xml/xml.dart';
 
 import 'demo_drive.dart';
 import 'demo_identity.dart';
+import 'demo_examples.dart';
 import 'demo_storage.dart';
 
 bool demoGeneralRegime(String cuit) => cuit.startsWith('3');
@@ -81,7 +82,7 @@ final class DemoArca {
 
   static String _person(String cuit) =>
       '<idPersona>${const HtmlEscape().convert(cuit)}</idPersona><razonSocial>'
-      '${demoName(cuit)}</razonSocial>';
+      '${demoCustomerName(cuit)}</razonSocial>';
 
   static String _address() =>
       '<direccion>Calle de Prueba 100</direccion><localidad>Ciudad Demo</localidad>';

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'ui_words.dart';
 import 'demo/demo_identity.dart';
+import 'demo/demo_examples.dart';
 
 import 'workspace.dart';
 import 'workspace_profiles.dart';
@@ -114,7 +115,12 @@ class _ProfileDialogState extends State<ProfileDialog> {
                 LengthLimitingTextInputFormatter(11),
               ],
               keyboardType: TextInputType.number,
-              decoration: InputDecoration(label: UiText('CUIT/CUIL')),
+              decoration: InputDecoration(
+                label: const UiText('CUIT/CUIL'),
+                helperText: widget.demo && widget.cuit == null
+                    ? '${uiWords(context, 'CUIT de ejemplo')}: $demoProfileCuit'
+                    : null,
+              ),
             ),
             if (widget.demo)
               ValueListenableBuilder(

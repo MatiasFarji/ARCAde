@@ -65,11 +65,19 @@ class BulkBilling extends StatefulWidget {
     required this.statisticsEnabled,
     required this.onIssue,
     this.loadCachedCatalog,
+    this.selectionKey,
+    this.onGuideTap,
+    this.guideCellKey,
+    this.onGuideSelection,
   });
 
   final Workspace? workspace;
   final bool statisticsEnabled;
   final BulkIssue? onIssue;
+  final Key? selectionKey;
+  final Key? guideCellKey;
+  final ValueChanged<int>? onGuideSelection;
+  final void Function(int taps, int clients)? onGuideTap;
   final Future<(List<Client>, List<Product>)> Function()? loadCachedCatalog;
 
   @override
@@ -241,6 +249,7 @@ class _BulkBillingState extends State<BulkBilling> {
         }
         if (keepAnonymous) _rows.addAll(anonymousRows);
       });
+      widget.onGuideSelection?.call(chosen.length);
     } finally {
       if (mounted) setState(() => _selecting = false);
     }
@@ -278,6 +287,7 @@ class _BulkBillingState extends State<BulkBilling> {
     void apply(int taps) {
       if (taps > 1) {
         _copyCell(row, cell, allGroups: taps == 3);
+        widget.onGuideTap?.call(taps, _rows.length);
       } else if (anchor != null) {
         unawaited(_chooseSelector(row, cell, anchor));
       } else {
@@ -547,6 +557,7 @@ class _BulkBillingState extends State<BulkBilling> {
         children: [
           Center(
             child: SizedBox(
+              key: widget.selectionKey,
               width: 420,
               child: Column(
                 children: [
@@ -927,6 +938,9 @@ class _BulkBillingState extends State<BulkBilling> {
           : () => _registerTap(row, cell, products),
       borderRadius: BorderRadius.circular(8),
       child: Padding(
+        key: cell == _Cell.products && identical(row, _rows.first)
+            ? widget.guideCellKey
+            : null,
         padding: const EdgeInsets.all(8),
         child: UiText(
           label.isEmpty && cell == _Cell.products

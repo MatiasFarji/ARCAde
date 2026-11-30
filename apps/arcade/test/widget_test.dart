@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:arca_client/arca_client.dart';
+import 'package:arcade/onboarding.dart';
 import 'package:arcade/arca_certificate_dialog.dart';
 import 'package:arcade/app_configuration.dart';
 import 'package:arcade/billing_statistics.dart';
@@ -27,6 +28,198 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 
 void main() {
+  testWidgets('la guía bloquea clics y foco fuera del área resaltada', (
+    tester,
+  ) async {
+    final target = GlobalKey();
+    final outsideFocus = FocusNode();
+    addTearDown(outsideFocus.dispose);
+    var outsideClicks = 0;
+    var insideClicks = 0;
+    var paused = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, update) => Stack(
+              fit: StackFit.expand,
+              children: [
+                Align(
+                  alignment: Alignment.topLeft,
+                  child: TextButton(
+                    focusNode: outsideFocus,
+                    onPressed: () => outsideClicks++,
+                    child: const Text('Fuera de la guía'),
+                  ),
+                ),
+                Center(
+                  child: TextButton(
+                    key: target,
+                    onPressed: () => insideClicks++,
+                    child: const Text('Paso activo'),
+                  ),
+                ),
+                if (!paused)
+                  GuideOverlay(
+                    target: target,
+                    step: GuideStep.drive,
+                    onPause: () => update(() => paused = true),
+                    onContinue: null,
+                    continueLabel: 'Continuar',
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final outside = find.text('Fuera de la guía');
+    await tester.tapAt(tester.getCenter(outside));
+    expect(outsideClicks, 0);
+    outsideFocus.requestFocus();
+    await tester.pumpAndSettle();
+    expect(outsideFocus.hasFocus, isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(outsideFocus.hasFocus, isFalse);
+    await tester.tap(find.text('Paso activo'));
+    expect(insideClicks, 1);
+    await tester.tap(find.text('Pausar la guía'));
+    await tester.pumpAndSettle();
+    await tester.tap(outside);
+    expect(outsideClicks, 1);
+  });
+
+  testWidgets('la guía arranca, se pausa y retoma desde Configuración', (
+    tester,
+  ) async {
+    final workspace = _TestWorkspace();
+    final states = <String>[];
+    await tester.pumpWidget(
+      ArcadeApp(
+        repository: workspace,
+        workspace: workspace,
+        onDemoModeChanged: (_) async {},
+        onGuideChanged: states.add,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('¿Cómo querés empezar?'), findsOneWidget);
+    await tester.tap(find.text('Modo real'));
+    await tester.pumpAndSettle();
+    expect(states.last, 'drive');
+    expect(
+      find.text('Vinculá Google Drive para guardar y sincronizar tus datos.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Pausar la guía'));
+    await tester.pumpAndSettle();
+    expect(states.last, 'paused:drive');
+    expect(
+      find.text('Tocá ? en Configuración para reanudar la guía.'),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Tocá ? en Configuración para reanudar la guía.'),
+      findsNothing,
+    );
+    await tester.tap(find.byTooltip('Guía de inicio'));
+    await tester.pumpAndSettle();
+    expect(states.last, 'drive');
+    expect(find.text('Pausar la guía'), findsOneWidget);
+  });
+
+  testWidgets(
+    'la práctica real omite la configuración lista y no solicita CAE',
+    (tester) async {
+      tester.view.physicalSize = const Size(1024, 760);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final workspace = _TestWorkspace(
+        initialStatus: ConnectionStatus.linked,
+        certificate: (cuit: '20100000017', expiresAt: DateTime(2035)),
+      );
+      await tester.pumpWidget(
+        ArcadeApp(
+          repository: workspace,
+          workspace: workspace,
+          initialGuide: 'drive',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Vinculá Google Drive para guardar y sincronizar tus datos.'),
+        findsNothing,
+      );
+      await tester.tap(find.text('Practicar sin emitir'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Nuevo comprobante'));
+      await tester.pumpAndSettle();
+      final customer = find.widgetWithText(TextFormField, 'Cliente');
+      await tester.enterText(customer, 'Consumidor final');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Consumidor final sin identificar').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Concepto'),
+        'Práctica',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Cantidad'),
+        '1',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Precio unitario (ARS)'),
+        '100',
+      );
+      await tester.pumpAndSettle();
+      final review = find.text('Revisar emisión');
+      await tester.ensureVisible(review);
+      await tester.tap(review);
+      await tester.pumpAndSettle();
+      expect(find.text('Revisar comprobante de práctica'), findsOneWidget);
+      expect(find.text('Confirmar y solicitar CAE'), findsNothing);
+      final vat = find
+          .descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(DropdownButtonFormField<int>),
+          )
+          .first;
+      await tester.ensureVisible(vat);
+      await tester.tap(vat);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Consumidor Final').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Terminar práctica'));
+      await tester.pumpAndSettle();
+      expect(workspace.lastIssuedDraft, isNull);
+      expect(await workspace.list(), isEmpty);
+      expect(
+        find.text('Agregar consumidor final sin identificar'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('el CUIT de práctica es seleccionable', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: DraftEditor(clients: [], demo: true, guided: true),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is SelectableText && widget.data == '30900000002',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets(
     'the client editor only shows name fields for its registered type',
     (tester) async {
@@ -59,7 +252,7 @@ void main() {
       expect(legalName, findsOneWidget);
       expect(find.widgetWithText(TextFormField, 'Nombres'), findsNothing);
       expect(find.widgetWithText(TextFormField, 'Apellidos'), findsNothing);
-      expect(find.byType(DropdownButtonFormField<String>), findsOneWidget);
+      expect(find.byType(DropdownButtonFormField<String>), findsNothing);
       await tester.enterText(legalName, 'Estudio García y Asociados SRL');
       await tester.tap(find.text('Guardar cliente'));
       await tester.pumpAndSettle();
@@ -79,13 +272,100 @@ void main() {
       expect(find.widgetWithText(TextFormField, 'Nombres'), findsOneWidget);
       final lastName = find.widgetWithText(TextFormField, 'Apellidos');
       expect(lastName, findsOneWidget);
+      final gender = find.byType(DropdownButtonFormField<String>).first;
+      await tester.ensureVisible(gender);
+      expect(find.text('Género'), findsOneWidget);
+      expect(find.text('Sin especificar'), findsNothing);
+      await tester.tap(gender);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Femenino').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Femenino'), findsOneWidget);
+      await tester.tap(gender);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Género').last);
+      await tester.pumpAndSettle();
       await tester.enterText(lastName, 'De la Cruz');
       await tester.tap(find.text('Guardar cliente'));
       await tester.pumpAndSettle();
       expect(saved?.name, 'Ana María De la Cruz');
       expect(saved?.personType, ClientPersonType.individual);
+      expect(saved?.gender, isNull);
     },
   );
+
+  testWidgets('filtra códigos de país y guarda el teléfono internacional', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    Client? saved;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => saved = await showClientDetails(
+                context,
+                const Client(id: '1', name: 'Ana'),
+                [],
+              ),
+              child: const Text('Abrir'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Abrir'));
+    await tester.pumpAndSettle();
+    final country = find.byTooltip('Country code');
+    await tester.ensureVisible(country);
+    expect(find.text('+54'), findsOneWidget);
+    expect(find.text('Teléfono (opcional)'), findsOneWidget);
+    expect(
+      tester.getTopLeft(country).dy,
+      tester.getTopLeft(find.byKey(const ValueKey('client-phone-number'))).dy,
+    );
+    expect(find.byTooltip('Area code'), findsOneWidget);
+    expect(find.text('Zona horaria (opcional)'), findsNothing);
+    expect(find.text('Grupo'), findsNothing);
+    final area = find.byTooltip('Area code');
+    expect(find.text('9'), findsOneWidget);
+    await tester.ensureVisible(area);
+    await tester.tap(area);
+    await tester.pumpAndSettle();
+    final search = find.widgetWithText(TextField, 'Buscar por nombre o código');
+    await tester.enterText(search, '2966');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2966 · Rio Gallegos'));
+    await tester.pumpAndSettle();
+    final phone = find.byKey(const ValueKey('client-phone-number'));
+    await tester.ensureVisible(phone);
+    await tester.enterText(phone, '234567');
+    await tester.tap(find.text('Guardar cliente'));
+    await tester.pumpAndSettle();
+    expect(saved?.mobile, '+5492966234567');
+    await tester.tap(find.text('Abrir'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(country);
+    await tester.tap(country);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Buscar por nombre o código'),
+      '+598',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('+598 · Uruguay'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Area code'), findsNothing);
+    await tester.ensureVisible(phone);
+    await tester.enterText(phone, '99123456');
+    await tester.tap(find.text('Guardar cliente'));
+    await tester.pumpAndSettle();
+    expect(saved?.mobile, '+59899123456');
+  });
 
   testWidgets('WhatsApp settings expose direct unlink and diagnostic reset', (
     tester,
@@ -203,11 +483,15 @@ void main() {
     await tester.pumpWidget(
       const MaterialApp(home: DraftEditor(clients: [], demo: false)),
     );
-    await tester.tap(find.byType(DropdownButtonFormField<Client>));
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Cliente'),
+      'final consumer',
+    );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Consumidor final sin identificar').last);
+    final consumer = find.text('Unidentified final consumer');
+    await tester.tap(consumer.last);
     await tester.pumpAndSettle();
-    expect(find.text('Consumidor final sin identificar'), findsOneWidget);
+    expect(consumer, findsOneWidget);
   });
 
   testWidgets('agrega y quita filas de consumidor final en un lote', (
@@ -390,12 +674,18 @@ void main() {
         DemoInvoiceIndex([invoice(99, 'Otro receptor'), ...matches]),
       );
       List<IssuedInvoice>? selected;
+      final selectionTarget = GlobalKey();
+      final selectionModes = <InvoiceSelection?>[];
+      final confirmTarget = GlobalKey();
       Widget app({required bool configured}) => MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
             child: InvoiceSearch(
               invoices: index,
               onRefresh: null,
+              selectionKey: selectionTarget,
+              confirmationKey: confirmTarget,
+              onSelectionChanged: selectionModes.add,
               onWhatsApp: configured
                   ? (invoices) async {
                       selected = invoices;
@@ -412,8 +702,11 @@ void main() {
       await tester.pumpWidget(app(configured: true));
       await tester.pumpAndSettle();
       expect(send, findsOneWidget);
+      expect(find.byKey(selectionTarget), findsNothing);
       await tester.tap(send);
       await tester.pumpAndSettle();
+      expect(find.byKey(selectionTarget), findsOneWidget);
+      expect(selectionModes, [(exporting: false, ready: false)]);
       await tester.enterText(find.byType(TextField), 'Cliente');
       await tester.pumpAndSettle(const Duration(milliseconds: 300));
       final selectPage = find.text('Seleccionar todos los de esta página');
@@ -424,6 +717,7 @@ void main() {
       await tester.tap(selectPage);
       await tester.pumpAndSettle();
       expect(find.text('Selected invoices: $invoicePageSize'), findsOneWidget);
+      expect(find.byKey(confirmTarget), findsOneWidget);
       await tester.tap(selectPage);
       await tester.pumpAndSettle();
       expect(selectAll, findsNothing);
@@ -438,6 +732,14 @@ void main() {
       await tester.tap(confirm);
       await tester.pumpAndSettle();
       expect(selected, matches);
+      expect(find.byKey(selectionTarget), findsNothing);
+      expect(selectionModes, [
+        (exporting: false, ready: false),
+        (exporting: false, ready: true),
+        (exporting: false, ready: false),
+        (exporting: false, ready: true),
+        null,
+      ]);
     },
   );
 
@@ -1254,43 +1556,59 @@ void main() {
     expect(find.text('Clientes'), findsNothing);
     expect(find.text('Reconectar cuenta'), findsOneWidget);
   });
-  testWidgets('exige un certificado de ARCA después de conectar Drive', (
-    tester,
-  ) async {
-    final workspace = _TestWorkspace();
-    await tester.pumpWidget(
-      ArcadeApp(repository: workspace, workspace: workspace),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Vincular cuenta de Google'));
-    await tester.pumpAndSettle();
+  for (final guiding in [false, true]) {
+    testWidgets(
+      guiding
+          ? 'vuelve a Configuración después de validar ARCA con la guía activa'
+          : 'abre Comprobantes después de validar ARCA sin la guía',
+      (tester) async {
+        final workspace = _TestWorkspace();
+        await tester.pumpWidget(
+          ArcadeApp(
+            repository: workspace,
+            workspace: workspace,
+            initialGuide: guiding ? 'drive' : null,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Vincular cuenta de Google'));
+        await tester.pumpAndSettle();
 
-    expect(find.text('Certificado de ARCA'), findsOneWidget);
-    expect(find.text('Clientes'), findsNothing);
-    expect(find.text('Exportar respaldo ZIP'), findsOneWidget);
-    await tester.ensureVisible(find.text('Certificado de ARCA'));
-    await tester.tap(find.text('Certificado de ARCA'));
-    await tester.pumpAndSettle();
-    expect(find.text('Clave fiscal'), findsOneWidget);
+        expect(find.text('Certificado de ARCA'), findsOneWidget);
+        expect(find.text('Clientes'), findsNothing);
+        expect(find.text('Exportar respaldo ZIP'), findsOneWidget);
+        await tester.ensureVisible(find.text('Certificado de ARCA'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Certificado de ARCA'));
+        await tester.pumpAndSettle();
+        expect(find.text('Clave fiscal'), findsOneWidget);
 
-    workspace.certificate = (
-      cuit: '20000000000',
-      expiresAt: DateTime.utc(2030),
+        workspace.certificate = (
+          cuit: '20000000000',
+          expiresAt: DateTime.utc(2030),
+        );
+        final fields = find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        );
+        await tester.enterText(fields.at(0), '20000000000');
+        await tester.enterText(fields.at(1), 'fixture');
+        await tester.ensureVisible(
+          find.widgetWithText(FilledButton, 'Continuar'),
+        );
+        await tester.tap(find.widgetWithText(FilledButton, 'Continuar'));
+        await tester.pumpAndSettle();
+        expect(find.text('Clientes'), findsOneWidget);
+        if (guiding) {
+          expect(find.text('Nuevo comprobante'), findsNothing);
+          expect(find.text('Exportar respaldo ZIP'), findsOneWidget);
+          expect(find.text('Pausar la guía'), findsOneWidget);
+        } else {
+          expect(find.text('Nuevo comprobante'), findsOneWidget);
+        }
+      },
     );
-    final fields = find.descendant(
-      of: find.byType(AlertDialog),
-      matching: find.byType(TextField),
-    );
-    await tester.enterText(fields.at(0), '20000000000');
-    await tester.enterText(fields.at(1), 'fixture');
-    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Continuar'));
-    await tester.tap(find.widgetWithText(FilledButton, 'Continuar'));
-    await tester.pumpAndSettle();
-    expect(find.text('Clientes'), findsOneWidget);
-    await tester.tap(find.text('Configuración').last);
-    await tester.pumpAndSettle();
-    expect(find.text('Exportar respaldo ZIP'), findsOneWidget);
-  });
+  }
 
   testWidgets(
     'permite trabajar sin conexión con Google ya vinculado y un certificado válido',
@@ -1438,7 +1756,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Configuración').last);
     await tester.pumpAndSettle();
-    final gmailSetup = find.widgetWithText(TextButton, 'Configurar Gmail');
+    final gmailSetup = find.widgetWithText(OutlinedButton, 'Configurar Gmail');
     await tester.ensureVisible(gmailSetup);
     await tester.tap(gmailSetup);
     await tester.pumpAndSettle();
@@ -1539,13 +1857,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Nuevo comprobante'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(DropdownButtonFormField<Client>));
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Cliente'),
+      'receptor',
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Receptor de prueba').last);
     await tester.pumpAndSettle();
     final fields = find.byType(TextFormField);
-    await tester.enterText(fields.at(0), 'Servicio de prueba');
-    await tester.enterText(fields.at(2), '12,35');
+    await tester.enterText(fields.at(1), 'Servicio de prueba');
+    await tester.enterText(fields.at(3), '12,35');
     await tester.ensureVisible(find.text('Emitir factura'));
     await tester.tap(find.text('Emitir factura'));
     await tester.pumpAndSettle();
@@ -1993,14 +2314,17 @@ void main() {
     expect(find.text('Borradores'), findsNothing);
     await tester.tap(find.text('Nuevo borrador'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(DropdownButtonFormField<Client>));
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Cliente'),
+      'jacar',
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Estudio Jacarandá').last);
     await tester.pumpAndSettle();
     final fields = find.byType(TextFormField);
-    await tester.enterText(fields.at(0), 'Diseño y revisión');
-    await tester.enterText(fields.at(1), '1,5');
-    await tester.enterText(fields.at(2), '12,35');
+    await tester.enterText(fields.at(1), 'Diseño y revisión');
+    await tester.enterText(fields.at(2), '1,5');
+    await tester.enterText(fields.at(3), '12,35');
     await tester.pump();
     expect(tester.takeException(), isNull);
     await tester.ensureVisible(find.text('Agregar borrador'));
@@ -2014,10 +2338,7 @@ void main() {
     expect(find.text(r'$ 18,53'), findsOneWidget);
     await tester.tap(find.text('Editar'));
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byType(TextFormField).first,
-      'Diseño actualizado',
-    );
+    await tester.enterText(fields.at(1), 'Diseño actualizado');
     await tester.ensureVisible(find.text('Guardar cambios'));
     await tester.tap(find.text('Guardar cambios'));
     await tester.pumpAndSettle();
@@ -2028,6 +2349,8 @@ void main() {
     await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();
     final simulate = find.text('Simular emisión');
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(simulate);
     await tester.tap(simulate);
     await tester.pumpAndSettle();

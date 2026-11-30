@@ -4,6 +4,67 @@ import 'package:material_ui/material_ui.dart';
 // UI strings share one table. Fiscal and PDF templates keep their own wording.
 const _translations = <String, Map<String, String>>{
   'en': {
+    'Seleccioná los comprobantes que querés exportar y tocá Confirmar.':
+        'Select the invoices you want to export and tap Confirm.',
+    'Seleccioná los comprobantes que querés enviar y tocá Confirmar.':
+        'Select the invoices you want to send and tap Confirm.',
+    'Creá un borrador de ejemplo y usá Simular emisión en Borradores.':
+        'Create a sample draft and use Simulate issuance in Drafts.',
+    'Configurar métodos de envío': 'Set up delivery methods',
+    'Guía de inicio': 'Getting started',
+    '¿Cómo querés empezar?': 'How would you like to start?',
+    'En modo demo practicás con datos de ejemplo y envíos simulados. En modo real configurás tus cuentas y podés recorrer la facturación sin emitir.': 'In demo mode, practice with sample data and simulated delivery. In live mode, set up your accounts and explore billing without issuing invoices.',
+    'Modo real': 'Live mode',
+    'Pausar la guía': 'Pause the guide',
+    'Tocá ? en Configuración para reanudar la guía.':
+        'Tap ? in Settings to resume the guide.',
+    'Guía completada.': 'Guide complete.',
+    'Vinculá Google Drive para guardar y sincronizar tus datos.':
+        'Connect Google Drive to save and sync your data.',
+    'Abrí el selector de perfiles y elegí «Nuevo perfil».':
+        'Open the profile menu and choose “New profile.”',
+    'Configurá ARCA con tu CUIT y la clave fiscal que usás en la web.': 'Set up ARCA with your CUIT and the tax password you use on the website.',
+    'Configurá Gmail y WhatsApp para enviar comprobantes desde ARCAde.':
+        'Set up Gmail and WhatsApp to send invoices from ARCAde.',
+    'Activá las estadísticas para sugerir clientes y productos a partir del historial de este perfil.': 'Enable statistics to get customer and product suggestions from this profile’s history.',
+    'Elegí la frecuencia de sincronización con Google Drive. También podés sincronizar manualmente.': 'Choose how often to sync with Google Drive. You can also sync manually.',
+    'Exportá un respaldo ZIP para guardar una copia del perfil o recuperarla después.': 'Export a ZIP backup to keep a copy of the profile or restore it later.',
+    'Abrí un comprobante. Buscá por CUIT o nombre, o elegí Consumidor final sin identificar. Seleccioná un producto y revisá los datos de emisión.': 'Start an invoice. Search by CUIT or name, or choose Unidentified final consumer. Select a product and review the invoice details.',
+    'Seleccioná dos clientes. Probá tocar dos veces una celda para copiarla dentro de su grupo y tres veces para copiarla a todos los grupos.': 'Select two customers. Double-tap a cell to copy it within its group, or triple-tap to copy it across all groups.',
+    'Abrí WhatsApps y guardá una plantilla nueva.':
+        'Open WhatsApp templates and save a new one.',
+    'Tocá el ícono de WhatsApp, seleccioná un comprobante y probá el envío simulado.':
+        'Tap the WhatsApp icon, select an invoice, and try simulated delivery.',
+    'Abrí Exportar, elegí un formato y seleccioná un comprobante.':
+        'Open Export, choose a format, and select an invoice.',
+    'Practicar sin emitir': 'Practice without issuing',
+    'Omitir recorrido': 'Skip overview',
+    'Finalizar': 'Finish',
+    'CUIT de ejemplo': 'Sample CUIT',
+    'Buscá Mercado Libre por CUIT o BBVA por nombre y guardá los clientes para el lote.': 'Find Mercado Libre by CUIT and BBVA by name, then save both customers for the batch.',
+    'Buscá por CUIT o nombre. También podés elegir Consumidor final sin identificar.': 'Search by CUIT or name. You can also choose Unidentified final consumer.',
+    'Elegí un producto del catálogo o completá el concepto, la cantidad y el precio.': 'Choose a product from the catalog or enter a description, quantity, and price.',
+    'Abrí los datos de emisión para ver el concepto Servicios y los períodos.': 'Open the invoice details to explore the Services option and billing periods.',
+    'Usar este cliente': 'Use this customer',
+    'Elegí Servicios para ver las fechas y los períodos de facturación.':
+        'Choose Services to see dates and billing periods.',
+    'Revisar emisión': 'Review invoice',
+    'Revisar comprobante de práctica': 'Review practice invoice',
+    'Terminar práctica': 'Finish practice',
+    'Emitir comprobante de demostración': 'Issue demo invoice',
+    'Se simulará el envío de los comprobantes seleccionados.':
+        'Delivery of the selected invoices will be simulated.',
+    'Simular envío': 'Simulate delivery',
+    'Envío simulado': 'Simulated delivery',
+    'Elegí un producto en la primera celda y probá el doble y el triple toque.': 'Choose a product in the first cell, then try double-tapping and triple-tapping.',
+    'Tocá tres veces la celda para copiar su valor a todos los grupos.':
+        'Triple-tap the cell to copy its value to all groups.',
+    'Tocá dos veces la celda para copiar su valor dentro del grupo.':
+        'Double-tap the cell to copy its value within the group.',
+    'No se pudieron cargar los ejemplos de la demo.':
+        'Could not load the demo examples.',
+    'No se pudieron revisar las plantillas de WhatsApp.':
+        'Could not check the WhatsApp templates.',
     'Exportar': 'Export',
     'Exportar comprobantes': 'Export invoices',
     'Seleccioná los comprobantes para exportar.': 'Select invoices to export.',
@@ -33,14 +94,20 @@ const _translations = <String, Map<String, String>>{
         'Use unique names for each field.',
     'Género (opcional)': 'Gender (optional)',
     'Género': 'Gender',
+    'Contacto': 'Contact',
+    'Código de país': 'Country code',
+    'Código de área': 'Area code',
+    'Buscar por nombre o código': 'Search by name or code',
+    'Teléfono (opcional)': 'Phone (optional)',
+    'Ingresá un teléfono válido.': 'Enter a valid phone number.',
+    '9 · Celular': '9 · Mobile',
+    'Sin prefijo móvil': 'No mobile prefix',
     'Masculino': 'Masculine',
     'Femenino': 'Feminine',
     'Sin especificar': 'Unspecified',
     'Titulación (opcional)': 'Title (optional)',
     'Titulación': 'Title',
-    'Zona horaria (opcional)': 'Time zone (optional)',
     'Zona horaria': 'Time zone',
-    'Ingresá una zona horaria IANA válida.': 'Enter a valid IANA time zone.',
     'Ayuda de plantillas': 'Template help',
     'Podés usar variables y funciones en el asunto y el mensaje.':
         'You can use variables and functions in the subject and message.',
@@ -48,7 +115,7 @@ const _translations = <String, Map<String, String>>{
         'You can use variables and functions in the message.',
     'Nombre y apellido del cliente. También se aceptan {{first_name}} y {{last_name}}.': 'The client’s first and last names. {{first_name}} and {{last_name}} are also supported.',
     'Titulación del cliente, por ejemplo Dra. Si está vacía, se inserta texto vacío.': 'The client’s title, such as Dr. If blank, this inserts an empty string.',
-    'Buenos días de 06:00 a 11:59, buenas tardes de 12:00 a 19:59 y buenas noches el resto del día. Usa la zona horaria del cliente o la hora argentina si está vacía.': 'Inserts a Spanish greeting. Morning runs from 06:00 to 11:59, afternoon from 12:00 to 19:59, and night covers the remaining hours. It uses the client’s time zone or Argentina time if blank.',
+    'Buenos días de 06:00 a 11:59, buenas tardes de 12:00 a 19:59 y buenas noches el resto del día. Usa la hora local del dispositivo.': 'Inserts a Spanish greeting. Morning runs from 06:00 to 11:59, afternoon from 12:00 to 19:59, and night covers the remaining hours. It uses the device’s local time.',
     'Convierte el texto a mayúsculas.': 'Converts the text to uppercase.',
     'Convierte el texto a minúsculas.': 'Converts the text to lowercase.',
     'Pone en mayúscula la inicial de cada palabra y en minúscula el resto.':
@@ -96,7 +163,8 @@ const _translations = <String, Map<String, String>>{
         'Full legal name for a legal entity.',
     'Título del cliente, como Dra. Puede quedar vacío.':
         'Customer title, such as Dr. It can be blank.',
-    'Saludo según la hora local del cliente. Usa la hora argentina si no hay zona horaria.': 'Greeting based on the customer’s local time, or Argentina time when no zone is set.',
+    'Saludo según la hora local del dispositivo.':
+        'Greeting based on the device’s local time.',
     'El padrón identifica al cliente como persona física.':
         'The registry identifies the customer as an individual.',
     'El padrón identifica al cliente como persona jurídica.':

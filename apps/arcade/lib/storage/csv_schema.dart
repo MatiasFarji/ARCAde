@@ -1,4 +1,4 @@
-const workspaceSchemaVersion = 6;
+const workspaceSchemaVersion = 7;
 
 const _templateHeaders = ['id', 'name', 'version', 'configuration'];
 const _invoiceHeaders = [
@@ -81,7 +81,18 @@ const workspaceHeadersV6 = {
   ..._sharedHeaders,
 };
 
-const tableHeaders = workspaceHeadersV6;
+const tableHeaders = {
+  'templates': _catalogTemplateHeaders,
+  'clients': [
+    ..._clientHeaders,
+    'genero',
+    'titulacion',
+    'nombres',
+    'apellidos',
+    'tipo_persona',
+  ],
+  ..._sharedHeaders,
+};
 
 const catalogTables = ['clients', 'products', 'templates'];
 

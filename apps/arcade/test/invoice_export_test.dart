@@ -283,6 +283,9 @@ void main() {
 
   testWidgets('the download menu exports selected invoices', (tester) async {
     final issued = invoice(1);
+    final selection = <InvoiceSelection?>[];
+    final selectionTarget = GlobalKey();
+    final confirmationTarget = GlobalKey();
     InvoiceExportFormat? selectedFormat;
     InvoiceExportDestination? selectedDestination;
     List<IssuedInvoice>? selectedInvoices;
@@ -293,6 +296,9 @@ void main() {
             child: InvoiceSearch(
               invoices: Future.value(DemoInvoiceIndex([issued])),
               onRefresh: null,
+              selectionKey: selectionTarget,
+              confirmationKey: confirmationTarget,
+              onSelectionChanged: selection.add,
               canExportPdf: true,
               onExport: (format, destination, invoices) async {
                 selectedDestination = destination;
@@ -315,13 +321,17 @@ void main() {
     expect(find.text('Exportar como archivo'), findsOneWidget);
     await tester.tap(find.text('Copiar al portapapeles'));
     await tester.pumpAndSettle();
+    expect(find.byKey(selectionTarget), findsOneWidget);
+    expect(selection, [(exporting: true, ready: false)]);
     await tester.tap(find.byType(CheckboxListTile));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Confirmar'));
+    expect(selection.last, (exporting: true, ready: true));
+    await tester.tap(find.byKey(confirmationTarget));
     await tester.pumpAndSettle();
     expect(selectedFormat, InvoiceExportFormat.json);
     expect(selectedDestination, InvoiceExportDestination.clipboard);
     expect(selectedInvoices, [issued]);
+    expect(selection.last, isNull);
   });
 }
 

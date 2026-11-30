@@ -3,6 +3,8 @@ import 'package:billing_domain/billing_domain.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'client_name_lookup.dart';
+import 'client_search/dateas_provider.dart';
+import 'client_search/name_search_provider.dart';
 import 'ui_words.dart';
 
 class ClientLookup extends StatefulWidget {
@@ -11,10 +13,12 @@ class ClientLookup extends StatefulWidget {
     required this.padron,
     this.trace,
     this.offerNameLookup = true,
+    this.nameProviders = const [DateasProvider()],
   });
 
   final PadronService padron;
   final bool offerNameLookup;
+  final List<ClientNameProvider> nameProviders;
   final void Function(String)? trace;
 
   @override
@@ -96,7 +100,10 @@ class _ClientLookupState extends State<ClientLookup> {
   Future<void> _searchByName() async {
     final client = await showDialog<Client>(
       context: context,
-      builder: (_) => ClientNameLookup(padron: widget.padron),
+      builder: (_) => ClientNameLookup(
+        padron: widget.padron,
+        providers: widget.nameProviders,
+      ),
     );
     if (mounted && client != null) Navigator.pop(context, client);
   }

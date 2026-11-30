@@ -15,6 +15,7 @@ typedef MigrationResult = ({
   List<CatalogConflict> conflicts,
 });
 
+const _headers7 = {...tableHeaders, 'pending_changes': pendingHeader};
 const _headers6 = {...workspaceHeadersV6, 'pending_changes': pendingHeader};
 const _headers5 = {...workspaceHeadersV5, 'pending_changes': pendingHeader};
 final _headers4 = {
@@ -98,6 +99,14 @@ final _equivalences = <int, _Step>{
     target: _headers6,
     renamed: {},
     readCatalog: _readSchema5Record,
+    transform: null,
+  ),
+  6: (
+    to: 7,
+    source: _headers6,
+    target: _headers7,
+    renamed: {},
+    readCatalog: _readSchema6Record,
     transform: null,
   ),
 };
@@ -217,10 +226,22 @@ Future<MigrationResult> migrateWorkspace(
   return (rows: rows, conflicts: conflicts);
 }
 
+List<String> _readSchema6Record(String table, Object? value) {
+  final row = readCatalogRecord(table, value);
+  if (table == 'clients') {
+    // Only the migration needs the old column position.
+    row.insert(9, '');
+  }
+  return row;
+}
+
 List<String> _readSchema5Record(String table, Object? value) {
   final row = readCatalogRecord(table, value);
   if (table != 'clients') return row;
   final oldLength = _headers5[table]!.length;
+  if ((value as Map)['time_zone'] case final Object zone when zone != '') {
+    _conflict('Un cliente contiene campos de un esquema más reciente.');
+  }
   if (row.skip(oldLength).any((field) => field.isNotEmpty)) {
     _conflict('Un cliente contiene campos de un esquema más reciente.');
   }

@@ -8,7 +8,6 @@ void main() {
     name: 'DE LA CRUZ, MARÍA ELENA',
     gender: ClientGender.feminine,
     title: 'Dra.',
-    timeZone: 'Europe/Madrid',
   );
 
   test(
@@ -171,31 +170,17 @@ void main() {
     expect(hasInvalidMessageFunction(r'$(if(empresa | sí | no))'), isTrue);
   });
 
-  test('chooses the greeting at the recipient local time with DST', () {
-    expect(
-      renderInvoiceEmail(
-        '{{saludo}}',
-        client,
-        sentAt: DateTime.utc(2026, 7, 1, 10),
-      ),
-      'Buenas tardes',
-    );
-    expect(
-      renderInvoiceEmail(
-        r'$(saludo)',
-        client,
-        sentAt: DateTime.utc(2026, 1, 1, 10),
-      ),
-      'Buenos días',
-    );
-    const unspecified = Client(id: 'client', name: 'Alex');
-    expect(
-      renderInvoiceEmail(
-        r'$(saludo)',
-        unspecified,
-        sentAt: DateTime.utc(2026, 7, 1, 23),
-      ),
-      'Buenas noches',
-    );
+  test('chooses the greeting using the system local time', () {
+    for (final (hour, expected) in [
+      (6, 'Buenos días'),
+      (11, 'Buenos días'),
+      (12, 'Buenas tardes'),
+      (19, 'Buenas tardes'),
+      (20, 'Buenas noches'),
+      (5, 'Buenas noches'),
+    ]) {
+      final instant = DateTime(2026, 7, 1, hour).toUtc();
+      expect(renderInvoiceEmail(r'$SALUDO', client, sentAt: instant), expected);
+    }
   });
 }

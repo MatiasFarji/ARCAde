@@ -15,6 +15,9 @@ class InvoiceCDialog extends StatefulWidget {
     required this.vat,
     required this.receiverDetails,
     this.billingDates,
+    this.guided = false,
+    this.rehearsal = false,
+    this.demo = false,
     this.requiresVat = false,
     this.priceIncludesVat = false,
   });
@@ -22,6 +25,9 @@ class InvoiceCDialog extends StatefulWidget {
   final InvoiceDraft draft;
   final int point;
   final bool requiresVat;
+  final bool guided;
+  final bool rehearsal;
+  final bool demo;
   final bool priceIncludesVat;
   final ReceiverVatSelection vat;
   final BillingPeriodSelection? billingDates;
@@ -66,7 +72,11 @@ class _InvoiceCDialogState extends State<InvoiceCDialog> {
         consumerFinalRequiresIdentification(total);
     return AlertDialog(
       title: UiText(
-        widget.draft.creditNoteFor == null
+        widget.rehearsal
+            ? 'Revisar comprobante de práctica'
+            : widget.demo
+            ? 'Emitir comprobante de demostración'
+            : widget.draft.creditNoteFor == null
             ? switch (letter) {
                 'A' => 'Emitir Factura A en producción',
                 'B' => 'Emitir Factura B en producción',
@@ -86,6 +96,11 @@ class _InvoiceCDialogState extends State<InvoiceCDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (widget.guided)
+              const UiText(
+                'Elegí Servicios para ver las fechas y los períodos de facturación.',
+              ),
+
             CopyableText(
               child: Text('${widget.draft.client.name} · ${total.display}'),
             ),
@@ -204,7 +219,13 @@ class _InvoiceCDialogState extends State<InvoiceCDialog> {
                   saleTerms: _saleTerms,
                   period: _billingDates.period,
                 )),
-          child: const UiText('Confirmar y solicitar CAE'),
+          child: UiText(
+            widget.rehearsal
+                ? 'Terminar práctica'
+                : widget.demo
+                ? 'Simular emisión'
+                : 'Confirmar y solicitar CAE',
+          ),
         ),
       ],
     );

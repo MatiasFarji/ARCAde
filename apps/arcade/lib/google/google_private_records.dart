@@ -182,13 +182,16 @@ extension GooglePrivateRecords on GoogleDrive {
           : await _recordEntries(folder, table, recordKey: key);
       final current = _catalogFingerprint(existing);
       if (current != desired && current != change.base) {
-        recordConflict(
-          change.local,
-          row == null,
-          existing,
-          await readVersions(existing),
-        );
-        continue;
+        final versions = await readVersions(existing);
+        // Legacy client JSON can have an extra time_zone field in its raw hash.
+        final canonical = table == 'clients' && versions.length == 1
+            ? catalogChecksum(table, versions.single)
+            : null;
+        if (canonical == null ||
+            (canonical != desired && canonical != change.base)) {
+          recordConflict(change.local, row == null, existing, versions);
+          continue;
+        }
       }
       if (current != desired) {
         if (row == null) {

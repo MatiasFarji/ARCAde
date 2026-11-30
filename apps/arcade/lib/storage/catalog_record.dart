@@ -52,10 +52,9 @@ Map<String, Object?> catalogRecord(String table, List<String> row) {
       if (row[6].isNotEmpty) 'group_id': row[6],
       if (row.elementAtOrNull(7)?.isNotEmpty ?? false) 'gender': row[7],
       if (row.elementAtOrNull(8)?.isNotEmpty ?? false) 'title': row[8],
-      if (row.elementAtOrNull(9)?.isNotEmpty ?? false) 'time_zone': row[9],
-      if (row.elementAtOrNull(10)?.isNotEmpty ?? false) 'first_name': row[10],
-      if (row.elementAtOrNull(11)?.isNotEmpty ?? false) 'last_name': row[11],
-      if (row.elementAtOrNull(12)?.isNotEmpty ?? false) 'person_type': row[12],
+      if (row.elementAtOrNull(9)?.isNotEmpty ?? false) 'first_name': row[9],
+      if (row.elementAtOrNull(10)?.isNotEmpty ?? false) 'last_name': row[10],
+      if (row.elementAtOrNull(11)?.isNotEmpty ?? false) 'person_type': row[11],
     },
     'products' when row[2] == 'grupo' => {'id': row[0], 'group_name': row[1]},
     'products' => {
@@ -118,7 +117,6 @@ List<String> readCatalogRecord(String table, Object? data) {
         '',
         '',
         '',
-        '',
       ];
     }
     final taxId = field('tax_id');
@@ -133,7 +131,6 @@ List<String> readCatalogRecord(String table, Object? data) {
       field('group_id', optional: true),
       field('gender', optional: true),
       field('title', optional: true),
-      field('time_zone', optional: true),
       field('first_name', optional: true),
       field('last_name', optional: true),
       field('person_type', optional: true),

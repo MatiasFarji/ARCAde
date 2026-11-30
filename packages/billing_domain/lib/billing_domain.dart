@@ -66,7 +66,6 @@ final class Client {
     this.mobile,
     this.gender,
     this.title,
-    this.timeZone,
     this.group = const [],
   });
   final String id;
@@ -80,7 +79,6 @@ final class Client {
   final String? mobile;
   final ClientGender? gender;
   final String? title;
-  final String? timeZone;
   final List<String> group;
 }
 

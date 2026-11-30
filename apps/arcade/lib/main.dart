@@ -25,13 +25,22 @@ Future<void> main() async {
       demo = true;
     }
   }
-  runApp(_ArcadeMode(initialDemo: demo));
+  String? guide;
+  if (supportsDemoMode) {
+    try {
+      guide = await readGuideState();
+    } on Exception {
+      guide = 'paused';
+    }
+  }
+  runApp(_ArcadeMode(initialDemo: demo, initialGuide: guide));
 }
 
 class _ArcadeMode extends StatefulWidget {
-  const _ArcadeMode({required this.initialDemo});
+  const _ArcadeMode({required this.initialDemo, required this.initialGuide});
 
   final bool initialDemo;
+  final String? initialGuide;
 
   @override
   State<_ArcadeMode> createState() => _ArcadeModeState();
@@ -41,6 +50,17 @@ class _ArcadeModeState extends State<_ArcadeMode> {
   late bool _demo = widget.initialDemo;
   late Diagnostics _diagnostics = Diagnostics();
   late Workspace? _workspace = createWorkspace(_diagnostics, demo: _demo);
+  late String? _guide = widget.initialGuide;
+
+  void _setGuide(String state) {
+    _guide = state;
+    unawaited(
+      saveGuideState(state).catchError((Object error) {
+        _diagnostics.record('Guía: no se pudo guardar el progreso.');
+      }),
+    );
+  }
+
   final _sample = DemoDraftRepository();
   late final _updates = ReleaseUpdates(
     trace: (message) => _diagnostics.record(message),
@@ -81,6 +101,8 @@ class _ArcadeModeState extends State<_ArcadeMode> {
     systemLanguage: PlatformDispatcher.instance.locale.languageCode,
     padron: _workspace == null ? const DemoPadronService() : null,
     demoMode: _demo && _workspace != null,
+    initialGuide: _guide,
+    onGuideChanged: supportsDemoMode ? _setGuide : null,
     onDemoModeChanged: supportsDemoMode ? _setDemo : null,
   );
 }

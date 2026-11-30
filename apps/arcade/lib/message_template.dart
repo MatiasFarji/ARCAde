@@ -1,7 +1,5 @@
 import 'package:billing_domain/billing_domain.dart';
 
-import 'client_time_zone.dart';
-
 const messageTemplateFunctions = [
   'uppercase',
   'lowercase',
@@ -103,7 +101,7 @@ String renderInvoiceEmail(String template, Client client, {DateTime? sentAt}) {
             : last,
       r'$RAZONSOCIAL' => company ? name : '',
       r'$TITULACION' => client.title?.trim() ?? '',
-      r'$SALUDO' => switch (clientLocalTime(instant, client.timeZone).hour) {
+      r'$SALUDO' => switch (instant.toLocal().hour) {
         >= 6 && < 12 => 'Buenos días',
         >= 12 && < 20 => 'Buenas tardes',
         _ => 'Buenas noches',

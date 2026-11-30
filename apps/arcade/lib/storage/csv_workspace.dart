@@ -99,11 +99,10 @@ final class CsvWorkspace implements DraftRepository {
                 .where((gender) => gender.name == row[7])
                 .firstOrNull,
             title: _optional(row[8]),
-            timeZone: _optional(row[9]),
-            firstName: _optional(row[10]),
-            lastName: _optional(row[11]),
+            firstName: _optional(row[9]),
+            lastName: _optional(row[10]),
             personType: ClientPersonType.values
-                .where((type) => type.name == row[12])
+                .where((type) => type.name == row[11])
                 .firstOrNull,
           ),
     ];
@@ -160,7 +159,6 @@ final class CsvWorkspace implements DraftRepository {
       '',
       '',
       jsonEncode(group),
-      '',
       '',
       '',
       '',
@@ -223,7 +221,6 @@ final class CsvWorkspace implements DraftRepository {
       groupId,
       client.gender?.name ?? '',
       client.title?.trim() ?? '',
-      client.timeZone?.trim() ?? '',
       client.firstName?.trim() ?? '',
       client.lastName?.trim() ?? '',
       client.personType?.name ?? '',

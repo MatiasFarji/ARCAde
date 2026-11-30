@@ -562,7 +562,7 @@ void main() {
     expect(draft.items.single.description, 'Producto');
     expect(await workspace.pendingCount(), 1);
     expect(await _schemaAt(root, 1), 1);
-    expect(await _schemaAt(root, 2), 6);
+    expect(await _schemaAt(root, 2), 7);
     expect((await CsvWorkspace(root).clients()).single.name, 'Cliente');
     expect(
       await Directory(p.join(root.path, 'snapshot_000000000003')).exists(),
@@ -615,7 +615,7 @@ void main() {
       final workspace = CsvWorkspace(root);
       await workspace.initialize();
       expect((await workspace.clients()).single.name, 'Cliente');
-      expect(await _schemaAt(root, 2), 6);
+      expect(await _schemaAt(root, 2), 7);
     });
   }
 
@@ -670,7 +670,7 @@ void main() {
       await clients.writeAsString(jsonEncode(records));
       await workspace.initialize();
       expect((await workspace.clients()).single.group, ['Salud']);
-      expect(await _schemaAt(root, 2), 6);
+      expect(await _schemaAt(root, 2), 7);
     },
   );
 
@@ -690,11 +690,10 @@ void main() {
     expect(client.email, 'cliente@example.com');
     expect(client.gender, isNull);
     expect(client.title, isNull);
-    expect(client.timeZone, isNull);
     expect(client.firstName, isNull);
     expect(client.lastName, isNull);
     expect(client.personType, isNull);
-    expect(await _schemaAt(root, 2), 6);
+    expect(await _schemaAt(root, 2), 7);
     final migrated = File(
       p.join(root.path, 'snapshot_000000000002', 'clients.json'),
     );
@@ -708,7 +707,6 @@ void main() {
         email: client.email,
         gender: ClientGender.feminine,
         title: 'Dra.',
-        timeZone: 'Europe/Madrid',
         firstName: 'Ana María',
         lastName: 'De la Cruz',
         personType: ClientPersonType.individual,
@@ -717,7 +715,6 @@ void main() {
     final updated = (await CsvWorkspace(root).clients()).single;
     expect(updated.gender, ClientGender.feminine);
     expect(updated.title, 'Dra.');
-    expect(updated.timeZone, 'Europe/Madrid');
     expect(updated.firstName, 'Ana María');
     expect(updated.lastName, 'De la Cruz');
     expect(updated.personType, ClientPersonType.individual);
@@ -730,7 +727,30 @@ void main() {
     ) as List;
     expect(saved.single, containsPair('gender', 'feminine'));
     expect(saved.single, containsPair('title', 'Dra.'));
-    expect(saved.single, containsPair('time_zone', 'Europe/Madrid'));
+    expect(saved.single, isNot(contains('time_zone')));
+  });
+
+  test('drops the legacy time zone while migrating a v6 client JSON', () async {
+    final root = await Directory.systemTemp.createTemp('arcade-migrate-v6-');
+    addTearDown(() => root.delete(recursive: true));
+    final legacy = await _legacySnapshot(root, 6);
+    for (final table in catalogTables) {
+      await File(p.join(legacy.path, '$table.csv')).delete();
+      await File(p.join(legacy.path, '$table.json')).writeAsString(
+        table == 'clients'
+            ? '[{"tax_id":"20100000017","name":"Ana Ruiz","time_zone":"Europe/Madrid","first_name":"Ana","last_name":"Ruiz","person_type":"individual"}]'
+            : '[]',
+      );
+    }
+    final client = (await CsvWorkspace(root).clients()).single;
+    expect(client.firstName, 'Ana');
+    expect(client.lastName, 'Ruiz');
+    expect(client.personType, ClientPersonType.individual);
+    expect(await _schemaAt(root, 2), 7);
+    final clients = File(
+      p.join(root.path, 'snapshot_000000000002', 'clients.json'),
+    );
+    expect(await clients.readAsString(), isNot(contains('time_zone')));
   });
 
   test('rejects a legacy snapshot without overwriting it', () async {
@@ -775,13 +795,15 @@ Future<Directory> _legacySnapshot(Directory root, int version) async {
   final headers = {
     'clients': version == 1
         ? ['id', 'name']
+        : version == 6
+        ? workspaceHeadersV6['clients']!
         : tableHeaders['clients']!.take(version >= 4 ? 7 : 4).toList(),
     'products': version == 1
         ? ['id', 'name', 'unit_price_ars']
         : tableHeaders['products']!.take(version >= 5 ? 5 : 4).toList(),
     'templates': tableHeaders['templates']!.take(version == 1 ? 4 : 6).toList(),
     'invoices': tableHeaders['invoices']!
-        .take([7, 17, 18, 19, 19][version - 1])
+        .take([7, 17, 18, 19, 19, 19][version - 1])
         .toList(),
     'invoice_items': tableHeaders['invoice_items']!
         .take(version == 1 ? 6 : 8)
