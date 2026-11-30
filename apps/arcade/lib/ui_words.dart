@@ -651,6 +651,7 @@ const _translations = <String, Map<String, String>>{
     "Buscar por número, cliente o CUIT/CUIL":
         "Search by number, customer or CUIT/CUIL",
     "Ordenar por": "Sort by",
+    "Ordenar comprobantes": "Sort invoices",
     "Número": "Number",
     "Fecha": "Date",
     "Monto": "Amount",

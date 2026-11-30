@@ -4848,12 +4848,47 @@ class _WorkspaceNavigation extends StatelessWidget {
     _Section.templates,
   ];
 
-  Widget _destination(BuildContext context, _Section section) {
+  double _primaryLabelWidth(BuildContext context) {
+    final painter = TextPainter(
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.localeOf(context),
+      maxLines: 1,
+    );
+    var width = 0.0;
+    final style = DefaultTextStyle.of(context).style
+        .merge(Theme.of(context).textTheme.labelMedium);
+    for (final section in _primary) {
+      painter.text = TextSpan(
+        text: uiWords(context, section.label),
+        style: style,
+      );
+      painter.layout();
+      if (painter.width > width) width = painter.width;
+    }
+    painter.dispose();
+    return width.ceilToDouble();
+  }
+
+  Widget _destination(
+    BuildContext context,
+    _Section section, {
+    double? labelWidth,
+  }) {
     final theme = Theme.of(context);
     final active = selected == section;
     final foreground = active
         ? theme.colorScheme.primary
         : theme.colorScheme.onSurfaceVariant;
+    final primary = labelWidth != null;
+    final label = UiText(
+      section.label,
+      textAlign: TextAlign.center,
+      maxLines: primary ? 1 : 2,
+      softWrap: !primary,
+      overflow: primary ? TextOverflow.visible : TextOverflow.ellipsis,
+      style: theme.textTheme.labelMedium?.copyWith(color: foreground),
+    );
     return Expanded(
       child: Semantics(
         button: true,
@@ -4881,15 +4916,13 @@ class _WorkspaceNavigation extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 2),
-                UiText(
-                  section.label,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: foreground,
-                  ),
-                ),
+                if (primary)
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: SizedBox(width: labelWidth, child: label),
+                  )
+                else
+                  label,
               ],
             ),
           ),
@@ -4901,6 +4934,7 @@ class _WorkspaceNavigation extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final labelWidth = _primaryLabelWidth(context);
     return Material(
       color: colors.surfaceContainerLow,
       child: SafeArea(
@@ -4924,7 +4958,7 @@ class _WorkspaceNavigation extends StatelessWidget {
                 Row(
                   children: [
                     for (final section in _primary)
-                      _destination(context, section),
+                      _destination(context, section, labelWidth: labelWidth),
                     IconButton(
                       tooltip: uiWords(
                         context,

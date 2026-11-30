@@ -161,6 +161,7 @@ class _InvoicePagesState extends State<_InvoicePages> {
   final _query = TextEditingController();
   var _sort = InvoiceSort.number;
   bool _ascending = false;
+  bool _showSort = false;
   var _filter = InvoiceFilter();
   _SendVia? _sendVia;
   InvoiceExportFormat? _exportFormat;
@@ -359,9 +360,9 @@ class _InvoicePagesState extends State<_InvoicePages> {
     });
   }
 
-  Widget _sendButton(_SendVia via, String label, IconData icon) => IconButton(
+  Widget _sendButton(_SendVia via, String label, Widget icon) => IconButton(
     tooltip: uiWords(context, label),
-    icon: Icon(icon),
+    icon: icon,
     isSelected: _sendVia == via,
     onPressed: _sendVia == via
         ? null
@@ -410,31 +411,25 @@ class _InvoicePagesState extends State<_InvoicePages> {
         Center(child: widget.refreshButton),
         if (widget.refreshing || widget.exporting)
           const LinearProgressIndicator(),
+        TextField(
+          controller: _query,
+          decoration: const InputDecoration(
+            prefixIcon: Icon(Icons.search),
+            label: UiText('Buscar por número, cliente o CUIT/CUIL'),
+          ),
+          onChanged: _filterChanged,
+        ),
         Row(
+          mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            Expanded(
-              child: TextField(
-                controller: _query,
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search),
-                  label: UiText('Buscar por número, cliente o CUIT/CUIL'),
-                ),
-                onChanged: _filterChanged,
-              ),
-            ),
-            if (widget.onEmail != null)
-              _sendButton(
-                _SendVia.email,
-                'Enviar comprobantes por email',
-                Icons.email_outlined,
-              ),
             if (widget.onWhatsApp != null)
               KeyedSubtree(
                 key: widget.whatsappKey,
                 child: _sendButton(
                   _SendVia.whatsapp,
                   'Enviar comprobantes por WhatsApp',
-                  Icons.chat_outlined,
+                  // Monochrome WhatsApp mark from Simple Icons.
+                  const ImageIcon(AssetImage('assets/whatsapp/logo.png')),
                 ),
               ),
             if (widget.onExport != null)
@@ -455,8 +450,93 @@ class _InvoicePagesState extends State<_InvoicePages> {
                     ),
                 ],
               ),
+            if (widget.onEmail != null)
+              _sendButton(
+                _SendVia.email,
+                'Enviar comprobantes por email',
+                const Icon(Icons.email_outlined),
+              ),
+            IconButton(
+              tooltip: uiWords(context, 'Ordenar comprobantes'),
+              isSelected: _showSort,
+              onPressed: () => setState(() => _showSort = !_showSort),
+              icon: const Icon(Icons.sort_by_alpha),
+            ),
           ],
         ),
+        if (_showSort) ...[
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<InvoiceSort>(
+                  key: const ValueKey('invoice-sort'),
+                  isExpanded: true,
+                  initialValue: _sort,
+                  decoration: const InputDecoration(
+                    label: UiText('Ordenar por'),
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: InvoiceSort.number,
+                      child: UiText('Número'),
+                    ),
+                    DropdownMenuItem(
+                      value: InvoiceSort.date,
+                      child: UiText('Fecha'),
+                    ),
+                    DropdownMenuItem(
+                      value: InvoiceSort.amount,
+                      child: UiText('Monto'),
+                    ),
+                    DropdownMenuItem(
+                      value: InvoiceSort.name,
+                      child: UiText('Nombre'),
+                    ),
+                    DropdownMenuItem(
+                      value: InvoiceSort.taxId,
+                      child: UiText('CUIT/CUIL'),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    _sort = value!;
+                    _applyFilters();
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 110,
+                child: DropdownButtonFormField<bool>(
+                  key: const ValueKey('invoice-sort-direction'),
+                  isExpanded: true,
+                  initialValue: _ascending,
+                  decoration: const InputDecoration(),
+                  items: [
+                    DropdownMenuItem(
+                      value: false,
+                      child: Text(
+                        'Z → A',
+                        semanticsLabel: uiWords(context, 'Descendente'),
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: true,
+                      child: Text(
+                        'A → Z',
+                        semanticsLabel: uiWords(context, 'Ascendente'),
+                      ),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    _ascending = value!;
+                    _applyFilters();
+                  },
+                ),
+              ),
+            ],
+          ),
+        ],
         if (_sendVia != null) ...[
           const SizedBox(height: 8),
           if (_exportFormat case final format?) Text(format.label),
@@ -497,74 +577,6 @@ class _InvoicePagesState extends State<_InvoicePages> {
             ],
           ),
         ],
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: DropdownButtonFormField<InvoiceSort>(
-                key: const ValueKey('invoice-sort'),
-                isExpanded: true,
-                initialValue: _sort,
-                decoration: const InputDecoration(label: UiText('Ordenar por')),
-                items: const [
-                  DropdownMenuItem(
-                    value: InvoiceSort.number,
-                    child: UiText('Número'),
-                  ),
-                  DropdownMenuItem(
-                    value: InvoiceSort.date,
-                    child: UiText('Fecha'),
-                  ),
-                  DropdownMenuItem(
-                    value: InvoiceSort.amount,
-                    child: UiText('Monto'),
-                  ),
-                  DropdownMenuItem(
-                    value: InvoiceSort.name,
-                    child: UiText('Nombre'),
-                  ),
-                  DropdownMenuItem(
-                    value: InvoiceSort.taxId,
-                    child: UiText('CUIT/CUIL'),
-                  ),
-                ],
-                onChanged: (value) {
-                  _sort = value!;
-                  _applyFilters();
-                },
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: DropdownButtonFormField<bool>(
-                key: const ValueKey('invoice-sort-direction'),
-                isExpanded: true,
-                initialValue: _ascending,
-                decoration: const InputDecoration(label: UiText('Dirección')),
-                items: const [
-                  DropdownMenuItem(
-                    value: false,
-                    child: UiText(
-                      'Descendente',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: true,
-                    child: UiText(
-                      'Ascendente',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-                onChanged: (value) {
-                  _ascending = value!;
-                  _applyFilters();
-                },
-              ),
-            ),
-          ],
-        ),
         const SizedBox(height: 12),
         FutureBuilder<InvoicePage>(
           future: _page,

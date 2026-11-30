@@ -697,7 +697,7 @@ void main() {
       );
       await tester.pumpWidget(app(configured: false));
       await tester.pumpAndSettle();
-      final send = find.widgetWithIcon(IconButton, Icons.chat_outlined);
+      final send = find.byTooltip('Send invoices via WhatsApp');
       expect(send, findsNothing);
       await tester.pumpWidget(app(configured: true));
       await tester.pumpAndSettle();
@@ -2011,18 +2011,27 @@ void main() {
     await tester.enterText(search, '20100000017');
     await tester.pumpAndSettle(const Duration(milliseconds: 300));
     expect(result, findsOneWidget);
+    final sort = find.byTooltip('Ordenar comprobantes');
+    final mail = find.byTooltip('Enviar comprobantes por email');
+    expect(
+      tester.getRect(mail).top,
+      greaterThanOrEqualTo(tester.getRect(search).bottom),
+    );
+    expect(find.byKey(const ValueKey('invoice-sort')), findsNothing);
+    await tester.tap(sort);
+    await tester.pumpAndSettle();
     expect(find.text('Ordenar por'), findsOneWidget);
-    expect(find.text('Descendente'), findsOneWidget);
+    expect(find.text('Z → A'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('invoice-sort')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Monto').last);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('invoice-sort-direction')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Ascendente').last);
+    await tester.tap(find.text('A → Z').last);
     await tester.pumpAndSettle();
     expect(find.text('Monto'), findsOneWidget);
-    expect(find.text('Ascendente'), findsOneWidget);
+    expect(find.text('A → Z'), findsOneWidget);
     expect(result, findsOneWidget);
     final refresh = find.text('Actualizar facturas');
     await tester.ensureVisible(refresh);
@@ -2030,10 +2039,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(search).controller!.text, '20100000017');
     expect(find.text('Monto'), findsOneWidget);
-    expect(find.text('Ascendente'), findsOneWidget);
+    expect(find.text('A → Z'), findsOneWidget);
     expect(result, findsOneWidget);
 
-    final mail = find.byTooltip('Enviar comprobantes por email');
+    await tester.tap(sort);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('invoice-sort')), findsNothing);
     await tester.ensureVisible(mail);
     await tester.tap(mail);
     await tester.pumpAndSettle();
@@ -2316,6 +2327,33 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('ajusta los tres rótulos inferiores a una sola línea', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.2;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    await tester.pumpWidget(ArcadeApp(repository: DemoDraftRepository()));
+    await tester.pumpAndSettle();
+
+    final labelHeight = tester.getRect(find.text('Clientes')).height;
+    for (final name in ['Clientes', 'Comprobantes', 'Configuración']) {
+      final label = find.text(name);
+      final bounds = find.ancestor(of: label, matching: find.byType(FittedBox));
+      expect(tester.widget<Text>(label).maxLines, 1);
+      expect(tester.widget<Text>(label).softWrap, isFalse);
+      expect(tester.getRect(label).height, closeTo(labelHeight, 0.001));
+      expect(
+        tester.getRect(label).width,
+        lessThanOrEqualTo(tester.getRect(bounds).width + 0.001),
+      );
+    }
+  });
 
   testWidgets('prepara y agrega un borrador en una pantalla móvil', (
     tester,
