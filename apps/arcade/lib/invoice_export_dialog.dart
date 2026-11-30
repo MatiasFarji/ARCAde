@@ -283,6 +283,7 @@ class _ExportTemplateEditorState extends State<_ExportTemplateEditor> {
         key: _form,
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          spacing: 8,
           children: [
             TextFormField(
               initialValue: _label,
@@ -302,6 +303,7 @@ class _ExportTemplateEditorState extends State<_ExportTemplateEditor> {
               ),
             for (final key in invoiceExportKeys)
               Row(
+                spacing: 12,
                 children: [
                   Checkbox(
                     key: ValueKey('export-field-$key'),
@@ -317,7 +319,6 @@ class _ExportTemplateEditorState extends State<_ExportTemplateEditor> {
                             }
                           }),
                   ),
-                  const SizedBox(width: 8),
                   Expanded(
                     child: TextFormField(
                       initialValue: _names[key],

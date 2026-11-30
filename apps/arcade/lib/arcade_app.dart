@@ -96,12 +96,30 @@ class _ArcadeAppState extends State<ArcadeApp> {
   }
 
   Widget _buildApp(ReleaseUpdates? updates) {
-    const ink = Color(0xff182134);
-    const accent = Color(0xff214db4);
-    final scheme = ColorScheme.fromSeed(seedColor: accent).copyWith(
-      primary: accent,
-      onSurface: ink,
-      surface: const Color(0xfff5f7fc),
+    const navy = Color(0xff14263e);
+    const petrol = Color(0xff12645e);
+    const ivory = Color(0xfff8f6f1);
+    const sand = Color(0xffeee3d8);
+    final scheme = ColorScheme.fromSeed(seedColor: petrol).copyWith(
+      primary: navy,
+      onPrimary: Colors.white,
+      primaryContainer: const Color(0xffdce9ea),
+      onPrimaryContainer: navy,
+      secondary: petrol,
+      onSecondary: Colors.white,
+      secondaryContainer: const Color(0xffe0eee7),
+      onSecondaryContainer: const Color(0xff174f4a),
+      surface: ivory,
+      onSurface: const Color(0xff1c2828),
+      onSurfaceVariant: const Color(0xff475653),
+      surfaceContainerLowest: Colors.white,
+      surfaceContainerLow: const Color(0xfff4eee6),
+      surfaceContainer: const Color(0xfff0e9e0),
+      surfaceContainerHigh: sand,
+      surfaceContainerHighest: const Color(0xffe9ddd0),
+      outline: const Color(0xff727e78),
+      outlineVariant: const Color(0xffd8d1c9),
+      scrim: const Color(0xff0b0c0e),
     );
     return MaterialApp(
       title: 'ARCAde',
@@ -123,17 +141,32 @@ class _ArcadeAppState extends State<ArcadeApp> {
           labelMedium: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
         ),
         colorScheme: scheme,
+        appBarTheme: const AppBarTheme(
+          backgroundColor: ivory,
+          foregroundColor: navy,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+        ),
         cardTheme: CardThemeData(
           margin: EdgeInsets.zero,
           elevation: 0,
-          color: Colors.white,
+          color: ivory,
           shape: RoundedRectangleBorder(
-            side: const BorderSide(color: Color(0xffe2e7f1)),
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(26),
           ),
         ),
-        inputDecorationTheme: const InputDecorationTheme(
-          border: OutlineInputBorder(),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: Colors.white,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(16),
+            borderSide: BorderSide(color: scheme.outlineVariant),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(16),
+            borderSide: BorderSide(color: scheme.outline),
+          ),
         ),
       ),
       builder: updates != null && updates.requiredRelease != null
@@ -3804,7 +3837,9 @@ class _WorkspaceState extends State<_Workspace> {
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
-    final sideMargin = width >= 720 ? 36.0 : 20.0;
+    final sideMargin = width >= 720 ? 10.0 : 5.0;
+    final compactToolbar = width < 500;
+    final updates = widget.releaseUpdates;
     final isSettings = _visibleSection == _Section.settings;
     if (!_guidePrompt &&
         widget.initialGuide == null &&
@@ -3851,34 +3886,51 @@ class _WorkspaceState extends State<_Workspace> {
           }
           return false;
         },
-        child: SingleChildScrollView(
-          key: PageStorageKey(_visibleSection),
-          padding: EdgeInsets.symmetric(horizontal: sideMargin, vertical: 24),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: isSettings ? 700 : 1100),
-              child: ValueListenableBuilder<List<CatalogConflict>>(
-                valueListenable: _catalogConflicts,
-                builder: (context, conflicts, _) => SizedBox(
-                  width: double.infinity,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (conflicts.isNotEmpty && _canEdit)
-                        Center(
-                          child: TextButton.icon(
-                            onPressed: _showCatalogConflicts,
-                            icon: const Icon(Icons.sync_problem),
-                            label: UiText(
-                              '${uiWords(context, 'Cambios por revisar')} (${conflicts.length})',
-                            ),
+        child: LayoutBuilder(
+          builder: (context, viewport) => SingleChildScrollView(
+            key: PageStorageKey(_visibleSection),
+            padding: EdgeInsets.symmetric(horizontal: sideMargin, vertical: 5),
+            child: ValueListenableBuilder<List<CatalogConflict>>(
+              valueListenable: _catalogConflicts,
+              builder: (context, conflicts, _) {
+                final section = Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (conflicts.isNotEmpty && _canEdit)
+                      Center(
+                        child: FilledButton.tonalIcon(
+                          onPressed: _showCatalogConflicts,
+                          icon: const Icon(Icons.sync_problem),
+                          label: UiText(
+                            '${uiWords(context, 'Cambios por revisar')} (${conflicts.length})',
                           ),
                         ),
-                      _buildSection(),
-                    ],
+                      ),
+                    _buildSection(),
+                  ],
+                );
+                if (isSettings) return section;
+                return Card(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: (viewport.maxHeight - 10).clamp(
+                        0.0,
+                        double.infinity,
+                      ),
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.all(width >= 720 ? 24 : 14),
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1100),
+                          child: section,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
           ),
         ),
@@ -3890,19 +3942,63 @@ class _WorkspaceState extends State<_Workspace> {
         fit: StackFit.expand,
         children: [
           Scaffold(
+            backgroundColor: Theme.of(context).colorScheme.scrim,
             appBar: AppBar(
-              titleSpacing: isSettings ? 8 : null,
-              title: switch (_profiles) {
-                final profiles? => KeyedSubtree(
-                  key: _guideTargets[GuideStep.profile],
-                  child: _profileSelector(profiles),
+              titleSpacing: 6,
+              leadingWidth: 108,
+              centerTitle: true,
+              title: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.secondary,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  child: Image(
+                    image: AssetImage('assets/arcade-mark.png'),
+                    width: 22,
+                    height: 22,
+                    semanticLabel: 'ARCAde',
+                  ),
+                ),
+              ),
+              shape: const RoundedRectangleBorder(
+                borderRadius: BorderRadius.vertical(
+                  bottom: Radius.circular(20),
+                ),
+              ),
+              leading: switch (_profiles) {
+                final profiles? => Align(
+                  alignment: Alignment.centerLeft,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 5),
+                    child: KeyedSubtree(
+                      key: _guideTargets[GuideStep.profile],
+                      child: _profileSelector(profiles),
+                    ),
+                  ),
                 ),
                 null => null,
               },
+              bottom: isSettings && compactToolbar && updates?.installed != null
+                  ? PreferredSize(
+                      preferredSize: const Size.fromHeight(36),
+                      child: SizedBox(
+                        height: 36,
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 5),
+                            child: ReleaseUpdateAction(updates!, compact: true),
+                          ),
+                        ),
+                      ),
+                    )
+                  : null,
               actions: [
                 if (isSettings) ...[
-                  if (widget.releaseUpdates case final updates?)
-                    ReleaseUpdateAction(updates, compact: width < 480),
+                  if (!compactToolbar && updates != null)
+                    ReleaseUpdateAction(updates, compact: width < 700),
                   PopupMenuButton<String>(
                     tooltip: uiWords(context, 'Idioma'),
                     enabled: !_savingConfiguration,
@@ -3916,7 +4012,9 @@ class _WorkspaceState extends State<_Workspace> {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 62),
+                        constraints: BoxConstraints(
+                          maxWidth: compactToolbar ? 38 : 62,
+                        ),
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: _LanguageOption(
@@ -3931,6 +4029,13 @@ class _WorkspaceState extends State<_Workspace> {
                 if (isSettings)
                   IconButton(
                     tooltip: uiWords(context, 'Guía de inicio'),
+                    style: compactToolbar
+                        ? IconButton.styleFrom(
+                            minimumSize: const Size(38, 44),
+                            padding: EdgeInsets.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          )
+                        : null,
                     onPressed: () {
                       if (_guiding) {
                         _endGuide(paused: true);
@@ -3960,6 +4065,11 @@ class _WorkspaceState extends State<_Workspace> {
                         ? () => _toggleDemo(!widget.demoMode)
                         : null,
                     style: IconButton.styleFrom(
+                      minimumSize: compactToolbar ? const Size(38, 44) : null,
+                      padding: compactToolbar ? EdgeInsets.zero : null,
+                      tapTargetSize: compactToolbar
+                          ? MaterialTapTargetSize.shrinkWrap
+                          : null,
                       foregroundColor: widget.demoMode
                           ? Theme.of(context).colorScheme.onPrimaryContainer
                           : Theme.of(context).colorScheme.onSurfaceVariant,
@@ -3972,24 +4082,33 @@ class _WorkspaceState extends State<_Workspace> {
                   ),
                 if (!isSettings)
                   Padding(
-                    padding: const EdgeInsets.only(right: 16),
-                    child: Chip(
-                      avatar: Icon(
-                        (_demo || widget.demoMode)
-                            ? Icons.science_outlined
-                            : Icons.cloud_outlined,
-                        size: 17,
+                    padding: const EdgeInsets.only(right: 5),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: ((width - 66) / 2).clamp(0.0, 220.0),
                       ),
-                      label: UiText(
-                        (_demo || widget.demoMode)
-                            ? 'Demostración'
-                            : _switchingProfile ||
-                                  (_checkingArcaCertificate &&
-                                      _section == _Section.invoices)
-                            ? 'Cargando perfil'
-                            : _checking
-                            ? 'Verificando'
-                            : _connection.status.label,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Chip(
+                          avatar: Icon(
+                            (_demo || widget.demoMode)
+                                ? Icons.science_outlined
+                                : Icons.cloud_outlined,
+                            size: 17,
+                          ),
+                          label: UiText(
+                            (_demo || widget.demoMode)
+                                ? 'Demostración'
+                                : _switchingProfile ||
+                                      (_checkingArcaCertificate &&
+                                          _section == _Section.invoices)
+                                ? 'Cargando perfil'
+                                : _checking
+                                ? 'Verificando'
+                                : _connection.status.label,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -4884,9 +5003,7 @@ class _WorkspaceNavigation extends StatelessWidget {
   }) {
     final theme = Theme.of(context);
     final active = selected == section;
-    final foreground = active
-        ? theme.colorScheme.primary
-        : theme.colorScheme.onSurfaceVariant;
+    final foreground = theme.colorScheme.onPrimary;
     final primary = labelWidth != null;
     final label = UiText(
       section.label,
@@ -4910,7 +5027,7 @@ class _WorkspaceNavigation extends StatelessWidget {
                 DecoratedBox(
                   decoration: BoxDecoration(
                     color: active
-                        ? theme.colorScheme.primaryContainer
+                        ? theme.colorScheme.secondary
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(18),
                   ),
@@ -4942,14 +5059,19 @@ class _WorkspaceNavigation extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final labelWidth = _primaryLabelWidth(context);
-    return Material(
-      color: colors.surfaceContainerLow,
-      child: SafeArea(
-        top: false,
-        child: Center(
-          heightFactor: 1,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(5, 0, 5, 4),
+      child: Center(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: BoxConstraints.tightFor(
+            width: MediaQuery.sizeOf(context).width - 10,
+          ),
+          child: Material(
+            color: colors.primary,
+            borderRadius: BorderRadius.circular(24),
+            clipBehavior: Clip.antiAlias,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -4960,7 +5082,10 @@ class _WorkspaceNavigation extends StatelessWidget {
                         _destination(context, section),
                     ],
                   ),
-                  const Divider(height: 1),
+                  Divider(
+                    height: 1,
+                    color: colors.onPrimary.withValues(alpha: .22),
+                  ),
                 ],
                 Row(
                   children: [
@@ -4977,8 +5102,11 @@ class _WorkspaceNavigation extends StatelessWidget {
                             ? Icons.keyboard_arrow_down
                             : Icons.keyboard_arrow_up,
                       ),
-                      color: _secondary.contains(selected)
-                          ? colors.primary
+                      color: colors.onPrimary,
+                      style: _secondary.contains(selected)
+                          ? IconButton.styleFrom(
+                              backgroundColor: colors.secondary,
+                            )
                           : null,
                     ),
                   ],
@@ -5782,16 +5910,18 @@ class _Settings extends StatelessWidget {
   final VoidCallback? onEditIssuerDetails;
   final VoidCallback onCertificateRevocation;
 
-  Widget _panel(BuildContext context, Widget child, {double padding = 16}) {
+  Widget _panel(
+    BuildContext context,
+    Widget child, {
+    double padding = 16,
+    Color? color,
+  }) {
     final colors = Theme.of(context).colorScheme;
     return Card(
-      color: colors.surfaceContainerHigh,
+      color: color ?? colors.surface,
       elevation: 0,
-      margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
+      margin: const EdgeInsets.only(bottom: 5),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
       child: Padding(
         padding: EdgeInsets.all(padding),
         child: SizedBox(width: double.infinity, child: child),
@@ -5869,12 +5999,14 @@ class _Settings extends StatelessWidget {
               children: [
                 _panel(
                   context,
+                  color: Theme.of(context).colorScheme.secondaryContainer,
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       UiText(
                         demoMode ? 'Google Drive simulado' : 'Google Drive',
-                        style: Theme.of(context).textTheme.titleLarge,
+                        style: Theme.of(context).textTheme.titleLarge
+                            ?.copyWith(fontWeight: FontWeight.w400),
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 8),
@@ -6109,7 +6241,8 @@ class _Settings extends StatelessWidget {
                 children: [
                   UiText(
                     'Configurar métodos de envío',
-                    style: Theme.of(context).textTheme.titleLarge,
+                    style: Theme.of(context).textTheme.titleLarge
+                        ?.copyWith(fontWeight: FontWeight.w400),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 12),
@@ -6139,8 +6272,18 @@ class _Settings extends StatelessWidget {
             ),
           ),
 
-        if (preferences != null) _panel(context, preferences!),
-        if (syncPanel case final panel?) _panel(context, panel),
+        if (preferences != null)
+          _panel(
+            context,
+            preferences!,
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
+          ),
+        if (syncPanel case final panel?)
+          _panel(
+            context,
+            panel,
+            color: Theme.of(context).colorScheme.surfaceContainerHigh,
+          ),
         if (connection.status == ConnectionStatus.linked && !profileRequired)
           _panel(
             context,

@@ -2356,11 +2356,18 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    final mark = find.byWidgetPredicate(
+      (widget) => widget is Image && widget.semanticLabel == 'ARCAde',
+    );
+    final label = find.text('...025');
+    final profileOffset = tester.getTopLeft(label);
+    expect(tester.getCenter(mark).dx, closeTo(160, 1));
     await tester.tap(find.text('Configuración').last);
     await tester.pumpAndSettle();
 
     expect(find.byTooltip('Actualización disponible'), findsOneWidget);
-    final label = find.text('...025');
+    expect(tester.getTopLeft(label), profileOffset);
+    expect(tester.getCenter(mark).dx, closeTo(160, 1));
     expect(tester.getSize(label).width, greaterThan(0));
     expect(tester.getRect(label).width, greaterThan(30));
     expect(tester.widget<Text>(label).style?.fontSize, 15);

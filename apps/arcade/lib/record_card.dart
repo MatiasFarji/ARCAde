@@ -20,7 +20,7 @@ class RecordCard extends StatelessWidget {
       elevation: 0,
       color: selected ? colors.primaryContainer : colors.surfaceContainerLowest,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(18),
         side: BorderSide(color: colors.outlineVariant),
       ),
       child: child,

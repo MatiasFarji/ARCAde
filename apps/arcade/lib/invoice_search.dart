@@ -363,6 +363,7 @@ class _InvoicePagesState extends State<_InvoicePages> {
   Widget _sendButton(_SendVia via, String label, Widget icon) => IconButton(
     tooltip: uiWords(context, label),
     icon: icon,
+    style: _actionStyle(selected: _sendVia == via),
     isSelected: _sendVia == via,
     onPressed: _sendVia == via
         ? null
@@ -373,6 +374,17 @@ class _InvoicePagesState extends State<_InvoicePages> {
             });
           },
   );
+
+  ButtonStyle _actionStyle({bool selected = false}) {
+    final colors = Theme.of(context).colorScheme;
+    return IconButton.styleFrom(
+      foregroundColor: colors.onPrimary,
+      backgroundColor: selected ? colors.secondary : colors.primary,
+      disabledForegroundColor: selected ? colors.onSecondary : null,
+      disabledBackgroundColor: selected ? colors.secondary : null,
+      iconSize: 20,
+    );
+  }
 
   InvoiceSelection? _reportedSelection;
 
@@ -413,14 +425,17 @@ class _InvoicePagesState extends State<_InvoicePages> {
           const LinearProgressIndicator(),
         TextField(
           controller: _query,
-          decoration: const InputDecoration(
-            prefixIcon: Icon(Icons.search),
-            label: UiText('Buscar por número, cliente o CUIT/CUIL'),
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search),
+            label: const UiText('Buscar por número, cliente o CUIT/CUIL'),
+            labelStyle: Theme.of(context).textTheme.bodySmall,
           ),
           onChanged: _filterChanged,
         ),
+        const SizedBox(height: 8),
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
+          spacing: 8,
           children: [
             if (widget.onWhatsApp != null)
               KeyedSubtree(
@@ -437,6 +452,7 @@ class _InvoicePagesState extends State<_InvoicePages> {
                 key: widget.exportKey,
                 tooltip: uiWords(context, 'Exportar comprobantes'),
                 icon: const Icon(Icons.download_outlined),
+                style: _actionStyle(),
                 enabled: !widget.exporting,
                 onSelected: _selectExport,
                 itemBuilder: (context) => [
@@ -459,6 +475,7 @@ class _InvoicePagesState extends State<_InvoicePages> {
             IconButton(
               tooltip: uiWords(context, 'Ordenar comprobantes'),
               isSelected: _showSort,
+              style: _actionStyle(selected: _showSort),
               onPressed: () => setState(() => _showSort = !_showSort),
               icon: const Icon(Icons.sort_by_alpha),
             ),
@@ -558,8 +575,8 @@ class _InvoicePagesState extends State<_InvoicePages> {
               FilledButton(
                 key: _guidedSelection ? widget.confirmationKey : null,
                 style: FilledButton.styleFrom(
-                  backgroundColor: Colors.blue.shade800,
-                  foregroundColor: Colors.white,
+                  backgroundColor: Theme.of(context).colorScheme.primary,
+                  foregroundColor: Theme.of(context).colorScheme.onPrimary,
                 ),
                 onPressed: _sendSelection.isEmpty || _selectionBusy
                     ? null
@@ -568,8 +585,10 @@ class _InvoicePagesState extends State<_InvoicePages> {
               ),
               FilledButton(
                 style: FilledButton.styleFrom(
-                  backgroundColor: Colors.grey.shade700,
-                  foregroundColor: Colors.white,
+                  backgroundColor: Theme.of(context)
+                      .colorScheme
+                      .surfaceContainerHigh,
+                  foregroundColor: Theme.of(context).colorScheme.onSurface,
                 ),
                 onPressed: _cancelSelection,
                 child: const UiText('Cancelar'),
