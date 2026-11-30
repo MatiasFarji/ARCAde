@@ -278,6 +278,42 @@ class _PairingGuideState extends State<_PairingGuide> {
   }
 }
 
+Future<bool> showDemoWhatsAppPairing(BuildContext context) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const UiText('Vincular WhatsApp de demostración'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const UiText(
+              'En WhatsApp, abrí Dispositivos vinculados y elegí Vincular un dispositivo.',
+            ),
+            const SizedBox(height: 12),
+            SizedBox.square(
+              dimension: 200,
+              child: CustomPaint(painter: _QrPainter('ARCAde Demo | WhatsApp')),
+            ),
+            const SizedBox(height: 12),
+            const UiText(
+              'Este QR es de ejemplo. Simulá el escaneo para completar la vinculación.',
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const UiText('Cancelar'),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const UiText('Simular escaneo'),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
 class _QrPainter extends CustomPainter {
   _QrPainter(this.payload)
     : image = QrImage(

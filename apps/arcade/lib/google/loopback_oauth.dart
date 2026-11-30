@@ -40,6 +40,7 @@ final class LoopbackOAuth {
     final result = Completer<String?>();
     final sessionEnd = Uri(scheme: 'arcade-auth', host: 'finished');
     final openSession = launchSession;
+    final demoLanguage = completionLanguage == 'en' ? 'en' : 'es';
     var callbackClaimed = false;
     Future<({String accessToken, String refreshToken})>? browserExchange;
 
@@ -60,6 +61,7 @@ final class LoopbackOAuth {
       if (demo && request.uri.path == demoPath) {
         final response = request.response;
         setDemoBrowserHeaders(response);
+        response.headers.set(HttpHeaders.contentLanguageHeader, demoLanguage);
         if (request.method == 'GET') {
           response.headers.contentType = ContentType(
             'text',
@@ -71,6 +73,7 @@ final class LoopbackOAuth {
               action: demoPath,
               gmail: client.scopes.contains(gmailScopes.single),
               consent: request.uri.queryParameters['step'] == 'permissions',
+              language: demoLanguage,
             ),
           );
         } else if (request.method == 'POST') {
@@ -155,11 +158,11 @@ final class LoopbackOAuth {
           ..headers.contentType = ContentType('text', 'html', charset: 'utf-8')
           ..headers.set(
             HttpHeaders.contentLanguageHeader,
-            demo ? 'es' : language,
+            demo ? demoLanguage : language,
           )
           ..write(
             demo
-                ? demoCompletionPage(success)
+                ? demoCompletionPage(success, language: demoLanguage)
                 : _completionPage(language, success),
           );
       } else {

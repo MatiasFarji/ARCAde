@@ -1062,7 +1062,7 @@ final class GoogleWorkspace
     GoogleOAuthClient oauth,
   ) async {
     final launch = launchBrowser;
-    final completionLanguage = showBrowserCompletion
+    final completionLanguage = _demo || showBrowserCompletion
         ? await loadLanguage(PlatformDispatcher.instance.locale.languageCode)
         : null;
     final ({String accessToken, String refreshToken}) tokens;

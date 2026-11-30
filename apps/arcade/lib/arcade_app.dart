@@ -500,7 +500,6 @@ class _WorkspaceState extends State<_Workspace> {
     }
   }
 
-  bool _demoGmail = false;
   bool _demoWhatsApp = false;
 
   bool _switchingMode = false;
@@ -2248,7 +2247,6 @@ class _WorkspaceState extends State<_Workspace> {
   }
 
   Future<void> _loadGmail() async {
-    if (widget.demoMode) return;
     try {
       final sender = await _gmailWorkspace?.gmailSender();
       if (mounted && !_gmailBusy) setState(() => _gmailSender = sender);
@@ -2285,6 +2283,13 @@ class _WorkspaceState extends State<_Workspace> {
     final key = GlobalKey<FormState>();
     final account = _connection.account ?? '';
     var sender = validInvoiceEmail(account) ? account : '';
+    void submit(BuildContext context) {
+      final form = key.currentState!;
+      if (!form.validate()) return;
+      form.save();
+      Navigator.pop(context, sender);
+    }
+
     return showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
@@ -2293,6 +2298,8 @@ class _WorkspaceState extends State<_Workspace> {
           key: key,
           child: TextFormField(
             initialValue: sender,
+            autofocus: widget.demoMode,
+            onFieldSubmitted: (_) => submit(context),
             keyboardType: TextInputType.emailAddress,
             decoration: const InputDecoration(
               label: UiText('Correo Gmail remitente'),
@@ -2309,12 +2316,7 @@ class _WorkspaceState extends State<_Workspace> {
             child: const UiText('Cancelar'),
           ),
           FilledButton(
-            onPressed: () {
-              final form = key.currentState!;
-              if (!form.validate()) return;
-              form.save();
-              Navigator.pop(context, sender);
-            },
+            onPressed: () => submit(context),
             child: const UiText('Autorizar Gmail'),
           ),
         ],
@@ -4061,7 +4063,7 @@ class _WorkspaceState extends State<_Workspace> {
               setState(() => _invoiceSelection = selection);
             },
             exportKey: _guideTargets[GuideStep.export],
-            onEmail: widget.demoMode && (_demoGmail || _guiding)
+            onEmail: widget.demoMode && (_gmailLinked || _guiding)
                 ? (invoices) => _simulateDelivery(invoices, TemplateKind.email)
                 : _startupProfile == null &&
                       _gmailLinked &&
@@ -4184,17 +4186,9 @@ class _WorkspaceState extends State<_Workspace> {
                 onSync: _syncNow,
               ),
         connection: _connection,
-        gmailPanel: widget.demoMode && _connection.allowsEdits
-            ? OutlinedButton(
-                onPressed: () => setState(() => _demoGmail = !_demoGmail),
-                child: UiText(
-                  _demoGmail ? 'Desvincular Gmail' : 'Configurar Gmail',
-                  textAlign: TextAlign.center,
-                ),
-              )
-            : _gmailWorkspace != null &&
-                  (_gmailLinked ||
-                      _connection.status == ConnectionStatus.linked)
+        gmailPanel:
+            _gmailWorkspace != null &&
+                (_gmailLinked || _connection.status == ConnectionStatus.linked)
             ? OutlinedButton(
                 onPressed: _gmailBusy || _checking
                     ? null
@@ -4207,7 +4201,14 @@ class _WorkspaceState extends State<_Workspace> {
             : null,
         whatsappPanel: widget.demoMode && _connection.allowsEdits
             ? OutlinedButton(
-                onPressed: () => setState(() => _demoWhatsApp = !_demoWhatsApp),
+                onPressed: () async {
+                  if (_demoWhatsApp) {
+                    setState(() => _demoWhatsApp = false);
+                  } else if (await showDemoWhatsAppPairing(context) &&
+                      mounted) {
+                    setState(() => _demoWhatsApp = true);
+                  }
+                },
                 child: UiText(
                   _demoWhatsApp
                       ? 'Desvincular WhatsApp'

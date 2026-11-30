@@ -130,11 +130,15 @@ class _ClientPhoneFieldState extends State<ClientPhoneField> {
   }
 
   Future<void> _choosePrefix() async {
+    String label((String, String, String) option) => uiWords(
+      context,
+      option.$2,
+    ).replaceFirst(RegExp(r'\(fijo\)$'), "(${uiWords(context, 'fijo')})");
     final selected = await _pick(
       'Código de área',
       _argentinePrefixes,
-      (option) => option.$2,
-      (option) => [option.$1, option.$2, option.$3],
+      label,
+      (option) => [option.$1, option.$2, option.$3, label(option)],
     );
     if (selected == null || !mounted || selected.$1 == _prefix) return;
     setState(() {

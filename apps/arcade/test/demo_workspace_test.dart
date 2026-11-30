@@ -36,6 +36,7 @@ void main() {
       const cuit = '20100000017';
       const another = '30100000012';
       final messages = <String>[];
+      final consentPages = <String>[];
 
       GoogleWorkspace workspace() => GoogleWorkspace.demo(
         demoDirectory: () async => demo,
@@ -44,12 +45,24 @@ void main() {
         launchBrowser: (url) async {
           expect(url.host, '127.0.0.1');
           final accountPage = await browser.get(url);
-          expect(accountPage.body, contains('Elegí la cuenta de demostración'));
+          final language = accountPage.headers['content-language'];
+          expect(language, anyOf('es', 'en'));
+          final english = language == 'en';
+          expect(
+            accountPage.body,
+            contains(
+              english
+                  ? 'Choose the demo account'
+                  : 'Elegí la cuenta de demostración',
+            ),
+          );
+          expect(accountPage.body, contains('<html lang="$language">'));
           final consent = await browser.get(
             url.replace(queryParameters: {'step': 'permissions'}),
           );
           expect(consent.body, contains('ARCAde Demo'));
           expect(consent.body, isNot(contains('type="password"')));
+          consentPages.add(consent.body);
           final post = http.Request('POST', url)
             ..followRedirects = false
             ..bodyFields = {'decision': 'allow'};
@@ -60,18 +73,36 @@ void main() {
             Uri.parse(redirect.headers['location']!),
           );
           expect(complete.statusCode, 200);
-          expect(complete.body, contains('Autorización simulada completada'));
+          expect(complete.headers['content-language'], language);
+          expect(
+            complete.body,
+            contains(
+              english
+                  ? 'Simulated authorization complete'
+                  : 'Autorización simulada completada',
+            ),
+          );
           return true;
         },
       );
 
       var app = workspace();
+      await app.saveLanguage('es');
       expect((await app.restore()).status, ConnectionStatus.unlinked);
       final linked = await app.connect().timeout(
         const Duration(seconds: 12),
         onTimeout: () => throw StateError(messages.join('\n')),
       );
       expect(linked.status, ConnectionStatus.linked);
+      expect(consentPages.single, contains('Autorizar Google Drive simulado'));
+      await app.saveLanguage('en');
+      await app
+          .configureGmail('demo@example.invalid')
+          .timeout(const Duration(seconds: 12));
+      expect(consentPages.last, contains('Authorize simulated Gmail'));
+      expect(await workspace().gmailSender(), 'demo@example.invalid');
+      await app.disconnectGmail();
+      expect(await app.gmailSender(), isNull);
 
       await expectLater(
         app.createProfile('20100000018', ''),
