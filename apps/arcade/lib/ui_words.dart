@@ -4,6 +4,15 @@ import 'package:material_ui/material_ui.dart';
 // UI strings share one table. Fiscal and PDF templates keep their own wording.
 const _translations = <String, Map<String, String>>{
   'en': {
+    'Datos de emisión': 'Billing details',
+    'Revisá los datos y continuá con la emisión.':
+        'Review the details and continue to issuance.',
+    'Elegí la condición del receptor.': 'Choose the recipient’s VAT status.',
+    'Faltan datos fiscales de la factura original.':
+        'Tax details are missing from the original invoice.',
+    'Faltan los períodos de la factura original.':
+        'Billing periods are missing from the original invoice.',
+    'Reintentar': 'Retry',
     'Seleccioná los comprobantes que querés exportar y tocá Confirmar.':
         'Select the invoices you want to export and tap Confirm.',
     'Seleccioná los comprobantes que querés enviar y tocá Confirmar.':

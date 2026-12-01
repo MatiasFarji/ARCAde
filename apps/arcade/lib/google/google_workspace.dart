@@ -36,6 +36,8 @@ import '../storage/invoice_record.dart';
 import '../workspace.dart';
 import '../app_configuration.dart';
 import '../billing_statistics.dart';
+import '../billing_period_fields.dart'
+    show BillingPeriodSelection, billingIssueDate;
 import '../storage/billing_statistics_csv.dart';
 import '../workspace_profiles.dart';
 import 'google_drive.dart';
@@ -2312,7 +2314,7 @@ final class GoogleWorkspace
   }
 
   @override
-  Future<InvoiceDraft> prepareCreditNote(IssuedInvoice invoice) async {
+  Future<PreparedCreditNote> prepareCreditNote(IssuedInvoice invoice) async {
     final billing = _billing;
     if (invoice.simulated ||
         !creditNoteTypes.containsKey(invoice.id.documentType) ||
@@ -2346,7 +2348,40 @@ final class GoogleWorkspace
       throw WorkspaceFailure(error.toString());
     }
     final details = await _invoiceDetails(invoice);
-    return InvoiceDraft.withItems(
+    final fiscal = _pdfDataFromRow(details.invoice);
+    final source = await _creditSource(billing, associated, details.invoice[7]);
+    final concept = source.concept ?? int.tryParse(fiscal['Concepto'] ?? '');
+    final vatId =
+        source.vat ?? int.tryParse(fiscal['CondicionIVAReceptorId'] ?? '');
+    if (!const {1, 2, 3}.contains(concept) || vatId == null) {
+      throw const WorkspaceFailure(
+        'Faltan datos fiscales de la factura original.',
+      );
+    }
+    final issuedOn = BillingPeriodSelection.format(billingIssueDate());
+    InvoiceCServicePeriod? period;
+    if (concept != 1) {
+      final start = source.start ?? fiscal['FchServDesde'];
+      final end = source.end ?? fiscal['FchServHasta'];
+      final due = source.due ?? fiscal['FchVtoPago'];
+      if (start == null ||
+          end == null ||
+          due == null ||
+          _pdfFiscalDate(start) == null ||
+          _pdfFiscalDate(end) == null ||
+          _pdfFiscalDate(due) == null ||
+          start.compareTo(end) > 0) {
+        throw const WorkspaceFailure(
+          'Faltan los períodos de la factura original.',
+        );
+      }
+      period = (
+        start: start,
+        end: end,
+        paymentDue: due.compareTo(issuedOn) < 0 ? issuedOn : due,
+      );
+    }
+    final draft = InvoiceDraft.withItems(
       client: Client(
         id: details.invoice[1],
         name: details.invoice[2],
@@ -2367,6 +2402,20 @@ final class GoogleWorkspace
             updateCatalogPrice: false,
           ),
       ],
+    );
+    return (
+      draft: draft,
+      details: (
+        vatId: vatId,
+        vatRate: source.rate,
+        concept: concept!,
+        issuedOn: issuedOn,
+        period: period,
+        receiverAddress: details.invoice[8],
+        saleTerms: invoiceSaleTermsOrDefault(
+          details.invoice.elementAtOrNull(17),
+        ),
+      ),
     );
   }
 
@@ -3067,8 +3116,9 @@ final class GoogleWorkspace
   @override
   Future<InvoiceIssueResult> issueInvoiceC(
     InvoiceDraft draft,
-    InvoiceCDetails details,
-  ) async {
+    InvoiceCDetails details, {
+    int? monthOffset,
+  }) async {
     if (_issuingInvoice ||
         _maintainingData ||
         _configuringArca ||
@@ -3269,6 +3319,7 @@ final class GoogleWorkspace
           'vat': details.vatId,
           'issuedOn': details.issuedOn,
           'concept': details.concept,
+          if (monthOffset != null) 'monthOffset': monthOffset,
           'saleTerms': invoiceSaleTermsOrDefault(details.saleTerms),
           if (details.period case final period?)
             'period': [period.start, period.end, period.paymentDue],
@@ -3430,7 +3481,18 @@ final class GoogleWorkspace
     return remaining;
   }
 
-  Future<({Money total, int? vat, InvoiceVatRate? rate})> _creditSource(
+  Future<
+    ({
+      Money total,
+      int? vat,
+      InvoiceVatRate? rate,
+      int? concept,
+      String? start,
+      String? end,
+      String? due,
+    })
+  >
+  _creditSource(
     WsfeClient billing,
     CreditNoteReference associated,
     String? taxId,
@@ -3478,7 +3540,15 @@ final class GoogleWorkspace
         );
       }
     }
-    return (total: originalTotal, vat: vat, rate: rate);
+    return (
+      total: originalTotal,
+      vat: vat,
+      rate: rate,
+      concept: int.tryParse(original.fieldText('Concepto') ?? ''),
+      start: original.fieldText('FchServDesde'),
+      end: original.fieldText('FchServHasta'),
+      due: original.fieldText('FchVtoPago'),
+    );
   }
 
   static File _invoiceJournal(CsvWorkspace local) =>
@@ -3546,6 +3616,9 @@ final class GoogleWorkspace
               row.invoice.key,
               billingCustomerKey(row.values[1], row.values[7]),
               concept,
+              monthOffset: saved['monthOffset'] is int
+                  ? saved['monthOffset'] as int
+                  : null,
             )
             .then<void>(
               (_) {},

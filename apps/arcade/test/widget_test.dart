@@ -161,6 +161,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Nuevo comprobante'));
       await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Continuar'));
+      await tester.pumpAndSettle();
       final customer = find.widgetWithText(TextFormField, 'Cliente');
       await tester.enterText(customer, 'Consumidor final');
       await tester.pumpAndSettle();
@@ -179,23 +181,18 @@ void main() {
         '100',
       );
       await tester.pumpAndSettle();
+      final vat = find.byType(DropdownButtonFormField<int>);
+      await tester.ensureVisible(vat);
+      await tester.tap(vat);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Consumidor Final').last);
+      await tester.pumpAndSettle();
       final review = find.text('Revisar emisión');
       await tester.ensureVisible(review);
       await tester.tap(review);
       await tester.pumpAndSettle();
       expect(find.text('Revisar comprobante de práctica'), findsOneWidget);
       expect(find.text('Confirmar y solicitar CAE'), findsNothing);
-      final vat = find
-          .descendant(
-            of: find.byType(AlertDialog),
-            matching: find.byType(DropdownButtonFormField<int>),
-          )
-          .first;
-      await tester.ensureVisible(vat);
-      await tester.tap(vat);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Consumidor Final').last);
-      await tester.pumpAndSettle();
       await tester.tap(find.text('Terminar práctica'));
       await tester.pumpAndSettle();
       expect(workspace.lastIssuedDraft, isNull);
@@ -1094,6 +1091,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('New invoice', findRichText: true));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue', findRichText: true));
+    await tester.pumpAndSettle();
     expect(
       find.widgetWithText(TextFormField, 'Precio unitario (ARS)'),
       findsOneWidget,
@@ -1879,34 +1878,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Nuevo comprobante'));
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Cliente'),
-      'receptor',
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Receptor de prueba').last);
-    await tester.pumpAndSettle();
-    final fields = find.byType(TextFormField);
-    await tester.enterText(fields.at(1), 'Servicio de prueba');
-    await tester.enterText(fields.at(3), '12,35');
-    await tester.ensureVisible(find.text('Emitir factura'));
-    await tester.tap(find.text('Emitir factura'));
-    await tester.pumpAndSettle();
-    expect(find.text('Elegí la condición del receptor.'), findsOneWidget);
-    expect(find.text('Punto de venta ARCAde · 00006'), findsOneWidget);
-    expect(find.byType(DropdownButtonFormField<int>), findsNWidgets(2));
-    expect(
-      tester
-          .widget<FilledButton>(
-            find.widgetWithText(FilledButton, 'Confirmar y solicitar CAE'),
-          )
-          .onPressed,
-      isNull,
-    );
-    await tester.tap(find.byType(DropdownButtonFormField<int>).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Consumidor Final').last);
-    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextFormField, 'Cliente'), findsNothing);
     expect(find.text('Contado'), findsOneWidget);
     final saleTerms = find.byType(DropdownButtonFormField<String>);
     await tester.ensureVisible(saleTerms);
@@ -1914,24 +1886,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cuenta Corriente').last);
     await tester.pumpAndSettle();
-    final address = find.widgetWithText(TextField, 'Domicilio del receptor');
-    expect(
-      tester.widget<TextField>(address).controller!.text,
-      'Avenida de Prueba 123',
-    );
-    await tester.enterText(address, 'Avenida de Prueba 456');
-
     final concept = find.byType(DropdownButtonFormField<int>).last;
     await tester.ensureVisible(concept);
     await tester.tap(concept);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Servicios').last);
     await tester.pumpAndSettle();
-    final confirm = find.widgetWithText(
-      FilledButton,
-      'Confirmar y solicitar CAE',
-    );
-    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+    final proceed = find.widgetWithText(FilledButton, 'Continuar');
+    expect(tester.widget<FilledButton>(proceed).onPressed, isNull);
 
     final reference = find.byType(DropdownButton<int>).last;
     await tester.ensureVisible(reference);
@@ -1939,7 +1901,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Actual').last);
     await tester.pumpAndSettle();
-    final unit = find.byType(DropdownButton<String>).last;
+    final unit = find.descendant(
+      of: find.byType(BillingPeriodFields),
+      matching: find.byType(DropdownButton<String>),
+    );
     await tester.ensureVisible(unit);
     await tester.tap(unit);
     await tester.pumpAndSettle();
@@ -1963,7 +1928,7 @@ void main() {
     expect(tester.widget<DropdownButton<String>>(unit).value, isNull);
     expect(tester.takeException(), isNull);
 
-    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+    expect(tester.widget<FilledButton>(proceed).onPressed, isNull);
 
     final due = find.widgetWithText(OutlinedButton, 'Vencimiento de pago');
     await tester.ensureVisible(due);
@@ -1974,6 +1939,48 @@ void main() {
         .okButtonLabel;
     await tester.tap(find.widgetWithText(TextButton, okLabel));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(proceed);
+    await tester.tap(proceed);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Cliente'),
+      'receptor',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Receptor de prueba').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Elegí la condición del receptor.'), findsOneWidget);
+    final vat = find.byType(DropdownButtonFormField<int>);
+    await tester.ensureVisible(vat);
+    await tester.tap(vat);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Consumidor Final').last);
+    await tester.pumpAndSettle();
+    final address = find.widgetWithText(TextField, 'Domicilio del receptor');
+    expect(
+      tester.widget<TextField>(address).controller!.text,
+      'Avenida de Prueba 123',
+    );
+    await tester.enterText(address, 'Avenida de Prueba 456');
+
+    for (final (label, value) in [
+      ('Concepto', 'Servicio de prueba'),
+      ('Precio unitario (ARS)', '12,35'),
+    ]) {
+      final field = find.widgetWithText(TextFormField, label);
+      await tester.ensureVisible(field);
+      await tester.enterText(field, value);
+    }
+    final issue = find.widgetWithText(FilledButton, 'Emitir factura');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(issue);
+    expect(tester.widget<FilledButton>(issue).onPressed, isNotNull);
+    await tester.tap(issue);
+    await tester.pumpAndSettle();
+    final confirm = find.widgetWithText(
+      FilledButton,
+      'Confirmar y solicitar CAE',
+    );
     await tester.tap(confirm);
     await tester.pumpAndSettle();
     final emailDialog = find.byType(AlertDialog);
@@ -2159,6 +2166,9 @@ void main() {
     await tester.ensureVisible(credit);
     await tester.tap(credit);
     await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextFormField, 'Cliente'), findsNothing);
+    expect(find.text('Punto de venta de la factura original'), findsNothing);
+    expect(find.text('Número de la factura original'), findsNothing);
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Precio unitario (ARS)'),
       '4,00',
@@ -2167,19 +2177,10 @@ void main() {
     await tester.ensureVisible(creditButton);
     await tester.tap(creditButton);
     await tester.pumpAndSettle();
-    expect(find.text('Factura asociada · 000006-00000001'), findsOneWidget);
-    final receiverVat = find
-        .descendant(
-          of: find.byType(AlertDialog),
-          matching: find.byType(DropdownButtonFormField<int>),
-        )
-        .first;
-    await tester.ensureVisible(receiverVat);
-    await tester.pumpAndSettle();
-    await tester.tap(receiverVat);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Consumidor Final').last);
-    await tester.pumpAndSettle();
+    expect(find.textContaining('Factura asociada'), findsNothing);
+    expect(find.text('IVA del receptor'), findsNothing);
+    expect(find.text('Condición de venta'), findsNothing);
+    final source = workspace.lastIssueDetails!;
     await tester.tap(find.text('Confirmar y solicitar CAE'));
     await tester.pumpAndSettle();
     expect(
@@ -2192,6 +2193,8 @@ void main() {
       number: 1,
     ));
     expect(workspace.lastIssuedDraft?.subtotal.cents, BigInt.from(400));
+    expect(workspace.lastIssueDetails!.concept, source.concept);
+    expect(workspace.lastIssueDetails!.period, source.period);
     expect(find.byTooltip('Generar nota de crédito'), findsOneWidget);
     workspace.credited[(documentType: 11, pointOfSale: 6, number: 1)] =
         BigInt.from(1235);
@@ -2199,6 +2202,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byTooltip('Generar nota de crédito'), findsNothing);
     expect(find.byTooltip('Ver o descargar PDF'), findsNWidgets(2));
+  });
+
+  testWidgets('sugiere el concepto y el mes antes de elegir cliente', (
+    tester,
+  ) async {
+    final workspace = _TestBulkWorkspace()
+      ..billingHints = const BillingStatistics(
+        preferredConcept: 3,
+        monthOffsets: {3: 1},
+      );
+    await tester.pumpWidget(
+      ArcadeApp(repository: workspace, workspace: workspace),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nuevo comprobante'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Productos y servicios'), findsOneWidget);
+    final periods = find.byType(BillingPeriodFields);
+    final offset = find
+        .descendant(of: periods, matching: find.byType(DropdownButton<int>))
+        .last;
+    final unit = find.descendant(
+      of: periods,
+      matching: find.byType(DropdownButton<String>),
+    );
+    expect(tester.widget<DropdownButton<int>>(offset).value, 1);
+    expect(tester.widget<DropdownButton<String>>(unit).value, 'Mes');
+    expect(find.widgetWithText(TextFormField, 'Cliente'), findsNothing);
   });
 
   testWidgets('crea, edita, busca y elimina productos desde su pestaña', (
@@ -2547,16 +2579,18 @@ final class _TestWorkspace implements Workspace {
       (issuer: '20100000017', totals: Map.of(credited), invoiceTypes: {11});
 
   @override
-  Future<InvoiceDraft> prepareCreditNote(IssuedInvoice invoice) async =>
-      InvoiceDraft.withItems(
-        client: lastIssuedDraft!.client,
-        items: lastIssuedDraft!.items,
-        creditNoteFor: (
-          documentType: invoice.id.documentType,
-          pointOfSale: invoice.id.pointOfSale,
-          number: invoice.id.number,
-        ),
-      );
+  Future<PreparedCreditNote> prepareCreditNote(IssuedInvoice invoice) async => (
+    details: lastIssueDetails!,
+    draft: InvoiceDraft.withItems(
+      client: lastIssuedDraft!.client,
+      items: lastIssuedDraft!.items,
+      creditNoteFor: (
+        documentType: invoice.id.documentType,
+        pointOfSale: invoice.id.pointOfSale,
+        number: invoice.id.number,
+      ),
+    ),
+  );
 
   @override
   Future<InvoiceLogo?> invoiceLogo() async => null;
@@ -2623,8 +2657,9 @@ final class _TestWorkspace implements Workspace {
   @override
   Future<InvoiceIssueResult> issueInvoiceC(
     InvoiceDraft draft,
-    InvoiceCDetails details,
-  ) async {
+    InvoiceCDetails details, {
+    int? monthOffset,
+  }) async {
     lastIssuedDraft = draft;
     lastIssueDetails = details;
     if (draft.creditNoteFor case final reference?) {
@@ -2923,15 +2958,21 @@ final class _TestBulkWorkspace extends _TestConfigurationWorkspace
   @override
   Future<InvoiceIssueResult> issueInvoiceC(
     InvoiceDraft draft,
-    InvoiceCDetails details,
-  ) async {
-    final result = await super.issueInvoiceC(draft, details);
+    InvoiceCDetails details, {
+    int? monthOffset,
+  }) async {
+    final result = await super.issueInvoiceC(
+      draft,
+      details,
+      monthOffset: monthOffset,
+    );
     batchDetails.add(details);
     return result;
   }
 
   @override
   bool useBillingStatistics = true;
+  BillingStatistics? billingHints;
 
   @override
   Future<void> saveUseBillingStatistics(bool value) async {
@@ -2940,6 +2981,7 @@ final class _TestBulkWorkspace extends _TestConfigurationWorkspace
 
   @override
   Future<BillingStatistics> billingStatistics() async =>
+      billingHints ??
       const BillingStatistics(
         customers: {'a': 5, 'b': 4, 'c': 3, 'd': 1},
         products: {

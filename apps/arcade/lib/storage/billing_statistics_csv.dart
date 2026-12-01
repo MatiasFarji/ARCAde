@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../billing_statistics.dart';
 
 final _csv = Csv(autoDetect: false, dynamicTyping: false);
+const _conceptHeader = ['invoice_id', 'customer_id', 'concept', 'month_offset'];
 
 typedef BillingHistory = ({
   List<List<String>> invoices,
@@ -40,8 +41,9 @@ class BillingStatisticsCsv {
   Future<void> recordConcept(
     String invoice,
     String customer,
-    int concept,
-  ) async {
+    int concept, {
+    int? monthOffset,
+  }) async {
     if (customer.isEmpty || !const {1, 2, 3}.contains(concept)) return;
     final key = root.path;
     final previous = _conceptWrites[key];
@@ -54,10 +56,34 @@ class BillingStatisticsCsv {
       await root.create(recursive: true);
       final file = _concepts;
       final empty = !await file.exists() || await file.length() == 0;
+      if (!empty) {
+        final header = await file
+            .openRead()
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())
+            .first;
+        if (header == 'invoice_id,customer_id,concept') {
+          final records = _csv.decode(await file.readAsString()).skip(1);
+          final staging = await root.createTemp('.billing-concepts-');
+          try {
+            final migrated = File(p.join(staging.path, 'concepts.csv'));
+            await migrated.writeAsString(
+              '${_csv.encode([
+                _conceptHeader,
+                for (final row in records)
+                  if (row.length >= 3) [...row.take(3), row.elementAtOrNull(3) ?? ''],
+              ])}\n',
+            );
+            await migrated.rename(file.path);
+          } finally {
+            await staging.delete(recursive: true);
+          }
+        }
+      }
       await file.writeAsString(
         '${_csv.encode([
-          if (empty) ['invoice_id', 'customer_id', 'concept'],
-          [invoice, customer, concept],
+          if (empty) _conceptHeader,
+          [invoice, customer, concept, monthOffset ?? ''],
         ])}\n',
         mode: FileMode.append,
       );
@@ -107,9 +133,11 @@ class BillingStatisticsCsv {
       );
     }
     final votes = <String, Map<int, int>>{};
+    final concepts = <int, int>{};
+    final months = <int, Map<int, int>>{};
     final recorded = <String>{};
     for (final row in _csv.decode(files[2]).skip(1)) {
-      if (row.length != 3) continue;
+      if (row.length < 3) continue;
       final concept = int.tryParse(row[2] as String);
       if (concept == null ||
           !const {1, 2, 3}.contains(concept) ||
@@ -120,18 +148,31 @@ class BillingStatisticsCsv {
         (count) => count + 1,
         ifAbsent: () => 1,
       );
+      concepts.update(concept, (count) => count + 1, ifAbsent: () => 1);
+      final offset = int.tryParse(row.elementAtOrNull(3) as String? ?? '');
+      if (concept != 1 && offset != null && offset.abs() <= 1) {
+        (months[concept] ??= {}).update(
+          offset,
+          (count) => count + 1,
+          ifAbsent: () => 1,
+        );
+      }
     }
+    int? mostUsed(Map<int, int> counts) =>
+        (counts.keys.toList()..sort((a, b) {
+              final frequency = counts[b]!.compareTo(counts[a]!);
+              return frequency == 0 ? a.compareTo(b) : frequency;
+            }))
+            .firstOrNull;
     return BillingStatistics(
       customers: customers,
       products: products,
+      preferredConcept: mostUsed(concepts),
+      monthOffsets: {
+        for (final entry in months.entries) entry.key: mostUsed(entry.value)!,
+      },
       concepts: {
-        for (final vote in votes.entries)
-          vote.key:
-              ([...vote.value.keys]..sort((a, b) {
-                    final frequency = vote.value[b]!.compareTo(vote.value[a]!);
-                    return frequency == 0 ? a.compareTo(b) : frequency;
-                  }))
-                  .first,
+        for (final vote in votes.entries) vote.key: mostUsed(vote.value)!,
       },
     );
   }

@@ -26,6 +26,7 @@ class BillingPeriodSelection {
   final String? unit;
 
   bool get includesServices => concept != 1;
+  int? get monthlyOffset => includesServices && unit == 'Mes' ? offset : null;
 
   BillingPeriodSelection copyWith({
     int? concept,
@@ -249,10 +250,12 @@ class _BillingPeriodFieldsState extends State<BillingPeriodFields> {
           _start = value;
           _clearPreset();
         }),
+        const SizedBox(height: 6),
         _dateButton('Fin del período', _end, (value) {
           _end = value;
           _clearPreset();
         }),
+        const SizedBox(height: 6),
         _dateButton('Vencimiento de pago', _due, (value) => _due = value),
         if (_start != null && _end != null && _start!.isAfter(_end!))
           const UiText(

@@ -152,12 +152,19 @@ void main() {
       final details = (
         vatId: 1,
         vatRate: null,
-        concept: 1,
+        concept: 2,
         issuedOn: DateTime.now()
             .toIso8601String()
             .substring(0, 10)
             .replaceAll('-', ''),
-        period: null,
+        period: (
+          start: '20250801',
+          end: '20250831',
+          paymentDue: DateTime.now()
+              .toIso8601String()
+              .substring(0, 10)
+              .replaceAll('-', ''),
+        ),
         receiverAddress: receiver.address ?? '',
         saleTerms: 'Contado',
       );
@@ -165,8 +172,14 @@ void main() {
       expect(invoice.id.number, 1);
       expect(invoice.id.documentType, 11);
       expect((await app.invoicePdf(invoice)).length, greaterThan(100));
-      final creditDraft = await app.prepareCreditNote(invoice);
-      final credit = (await app.issueInvoiceC(creditDraft, details)).invoice!;
+      final prepared = await app.prepareCreditNote(invoice);
+      expect(prepared.details.concept, 2);
+      expect(prepared.details.period?.start, '20250801');
+      expect(prepared.details.period?.end, '20250831');
+      final credit = (await app.issueInvoiceC(
+        prepared.draft,
+        prepared.details,
+      )).invoice!;
       expect(credit.id.documentType, 13);
       expect(
         (await app.creditBalances()).totals.values,

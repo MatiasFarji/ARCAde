@@ -7,6 +7,184 @@ import 'billing_period_fields.dart';
 
 import 'workspace.dart';
 
+typedef InvoiceBillingSetup = ({
+  BillingPeriodSelection dates,
+  String saleTerms,
+});
+typedef InvoiceReceiverData = ({
+  ReceiverVatSelection vat,
+  String address,
+  bool requiresVat,
+});
+typedef InvoiceReceiverInput = ({
+  int? vatId,
+  InvoiceVatRate? vatRate,
+  String address,
+  bool requiresVat,
+});
+
+class InvoiceBillingDialog extends StatefulWidget {
+  const InvoiceBillingDialog({super.key, required this.initial});
+
+  final InvoiceBillingSetup initial;
+
+  @override
+  State<InvoiceBillingDialog> createState() => _InvoiceBillingDialogState();
+}
+
+class _InvoiceBillingDialogState extends State<InvoiceBillingDialog> {
+  late BillingPeriodSelection _dates = widget.initial.dates;
+  late String _terms = widget.initial.saleTerms;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const UiText('Datos de emisión'),
+    scrollable: true,
+    content: SizedBox(
+      width: 520,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 16,
+        children: [
+          BillingPeriodFields(
+            initial: _dates,
+            onChanged: (value) => setState(() => _dates = value),
+          ),
+          DropdownButtonFormField<String>(
+            initialValue: _terms,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              label: UiText('Condición de venta'),
+            ),
+            items: [
+              for (final term in invoiceSaleTerms)
+                DropdownMenuItem(value: term, child: UiText(term)),
+            ],
+            onChanged: (value) => setState(() => _terms = value!),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const UiText('Cancelar'),
+      ),
+      FilledButton(
+        onPressed: !_dates.valid
+            ? null
+            : () => Navigator.pop(context, (dates: _dates, saleTerms: _terms)),
+        child: const UiText('Continuar'),
+      ),
+    ],
+  );
+}
+
+class InvoiceReceiverEditor extends StatefulWidget {
+  const InvoiceReceiverEditor({
+    super.key,
+    required this.load,
+    required this.onChanged,
+  });
+
+  final Future<InvoiceReceiverData> Function() load;
+  final ValueChanged<InvoiceReceiverInput> onChanged;
+
+  @override
+  State<InvoiceReceiverEditor> createState() => _InvoiceReceiverEditorState();
+}
+
+class _InvoiceReceiverEditorState extends State<InvoiceReceiverEditor> {
+  late Future<InvoiceReceiverData> _data = _load();
+  final _address = TextEditingController();
+  int? _vatId;
+  InvoiceVatRate? _vatRate;
+
+  Future<InvoiceReceiverData> _load() async {
+    final data = await widget.load();
+    if (mounted) {
+      _vatId = (data.vat.detected ?? data.vat.suggested)?.id;
+      _vatRate = data.vat.originalRate;
+      _address.text = data.address;
+      _report(data);
+    }
+    return data;
+  }
+
+  void _report(InvoiceReceiverData data) => widget.onChanged((
+    vatId: _vatId,
+    vatRate: _vatRate,
+    address: _address.text.trim(),
+    requiresVat: data.requiresVat,
+  ));
+
+  @override
+  void dispose() {
+    _address.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<InvoiceReceiverData>(
+    future: _data,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return TextButton(
+          onPressed: () => setState(() => _data = _load()),
+          child: UiText(switch (snapshot.error) {
+            WorkspaceFailure(:final message) => message,
+            _ => 'Reintentar',
+          }),
+        );
+      }
+      if (!snapshot.hasData) return const LinearProgressIndicator();
+      final data = snapshot.requireData;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          TextField(
+            controller: _address,
+            decoration: const InputDecoration(
+              label: UiText('Domicilio del receptor'),
+            ),
+            textCapitalization: TextCapitalization.sentences,
+            onChanged: (_) => _report(data),
+          ),
+          if (data.vat.manualSelectionReason case final reason?) UiText(reason),
+          const UiText('IVA del receptor'),
+          DropdownButtonFormField<int>(
+            initialValue: _vatId,
+            isExpanded: true,
+            isDense: false,
+            itemHeight: null,
+            hint: const UiText('Seleccioná una condición'),
+            items: [
+              for (final option in data.vat.options)
+                DropdownMenuItem(
+                  value: option.id,
+                  child: UiText(option.label, softWrap: true),
+                ),
+            ],
+            onChanged: (value) {
+              _vatId = value;
+              _report(data);
+            },
+          ),
+          if (data.requiresVat)
+            InvoiceVatRateField(
+              onChanged: (value) {
+                _vatRate = value;
+                _report(data);
+              },
+            ),
+        ],
+      );
+    },
+  );
+}
+
 class InvoiceCDialog extends StatefulWidget {
   const InvoiceCDialog({
     super.key,
@@ -15,6 +193,7 @@ class InvoiceCDialog extends StatefulWidget {
     required this.vat,
     required this.receiverDetails,
     this.billingDates,
+    this.billingSetup,
     this.guided = false,
     this.rehearsal = false,
     this.demo = false,
@@ -31,6 +210,7 @@ class InvoiceCDialog extends StatefulWidget {
   final bool priceIncludesVat;
   final ReceiverVatSelection vat;
   final BillingPeriodSelection? billingDates;
+  final InvoiceBillingSetup? billingSetup;
   final ({String address, String saleTerms}) receiverDetails;
 
   @override
@@ -41,10 +221,11 @@ class _InvoiceCDialogState extends State<InvoiceCDialog> {
   late InvoiceVatRate? _rate = widget.vat.originalRate;
   late int? _vat = (widget.vat.detected ?? widget.vat.suggested)?.id;
   late BillingPeriodSelection _billingDates =
+      widget.billingSetup?.dates ??
       widget.billingDates ??
       BillingPeriodSelection(issuedOn: billingIssueDate());
   late String _saleTerms = invoiceSaleTermsOrDefault(
-    widget.receiverDetails.saleTerms,
+    widget.billingSetup?.saleTerms ?? widget.receiverDetails.saleTerms,
   );
   late final _address = TextEditingController(
     text: widget.receiverDetails.address,
@@ -174,25 +355,27 @@ class _InvoiceCDialogState extends State<InvoiceCDialog> {
               ),
               textCapitalization: TextCapitalization.sentences,
             ),
-            const SizedBox(height: 16),
-            DropdownButtonFormField<String>(
-              initialValue: _saleTerms,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                label: UiText('Condición de venta'),
-                border: OutlineInputBorder(),
+            if (widget.billingSetup == null) ...[
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                initialValue: _saleTerms,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  label: UiText('Condición de venta'),
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  for (final term in invoiceSaleTerms)
+                    DropdownMenuItem(value: term, child: UiText(term)),
+                ],
+                onChanged: (value) => setState(() => _saleTerms = value!),
               ),
-              items: [
-                for (final term in invoiceSaleTerms)
-                  DropdownMenuItem(value: term, child: UiText(term)),
-              ],
-              onChanged: (value) => setState(() => _saleTerms = value!),
-            ),
-            const SizedBox(height: 16),
-            BillingPeriodFields(
-              initial: _billingDates,
-              onChanged: (value) => setState(() => _billingDates = value),
-            ),
+              const SizedBox(height: 16),
+              BillingPeriodFields(
+                initial: _billingDates,
+                onChanged: (value) => setState(() => _billingDates = value),
+              ),
+            ],
           ],
         ),
       ),

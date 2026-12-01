@@ -11,11 +11,15 @@ class BillingStatistics {
     this.customers = const {},
     this.products = const {},
     this.concepts = const {},
+    this.preferredConcept,
+    this.monthOffsets = const {},
   });
 
   final Map<String, int> customers;
   final Map<String, Map<String, int>> products;
   final Map<String, int> concepts;
+  final int? preferredConcept;
+  final Map<int, int> monthOffsets;
 }
 
 String billingCustomerKey(String id, String? taxId) =>

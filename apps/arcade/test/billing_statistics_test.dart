@@ -64,14 +64,24 @@ void main() {
         item('l7', 'copy', '2'),
       ],
     ));
+    final oldConcepts = File(p.join(root.path, 'billing_concepts.csv'));
+    await oldConcepts.writeAsString(
+      'invoice_id,customer_id,concept\n1,C-2,2\n',
+    );
     await Future.wait([
       store.recordConcept('1', 'C-2', 2),
-      store.recordConcept('2', 'C-2', 3),
+      store.recordConcept('2', 'C-2', 3, monthOffset: -1),
       store.recordConcept('3', 'C-2', 3),
     ]);
     await store.recordConcept('1', 'C-2', 2);
     final result = await store.read();
     expect(result.concepts, {'C-2': 3});
+    expect(result.preferredConcept, 3);
+    expect(result.monthOffsets, {3: -1});
+    expect(
+      await oldConcepts.readAsString(),
+      startsWith('invoice_id,customer_id,concept,month_offset'),
+    );
     expect(result.customers.keys, ['C-2', 'C-1']);
     expect(result.customers, {'C-2': 2, 'C-1': 1});
     expect(result.products['C-2']!.keys, ['id:2', 'id:1']);

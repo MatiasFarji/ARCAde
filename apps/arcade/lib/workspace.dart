@@ -147,7 +147,7 @@ abstract interface class Workspace implements DraftRepository {
   Future<Uint8List> invoicePdf(IssuedInvoice invoice);
   Future<InvoiceLogo?> invoiceLogo();
   Future<void> setInvoiceLogo(InvoiceLogo? logo);
-  Future<InvoiceDraft> prepareCreditNote(IssuedInvoice invoice);
+  Future<PreparedCreditNote> prepareCreditNote(IssuedInvoice invoice);
   Future<CreditBalanceSnapshot> creditBalances();
   Future<List<int>> billingPointsOfSale({bool monotributeOnly = false});
   Future<int> arcadeBillingPoint();
@@ -162,8 +162,9 @@ abstract interface class Workspace implements DraftRepository {
   Future<bool> hasIssuerDetails();
   Future<InvoiceIssueResult> issueInvoiceC(
     InvoiceDraft draft,
-    InvoiceCDetails details,
-  );
+    InvoiceCDetails details, {
+    int? monthOffset,
+  });
   Future<ArcaCertificateStatus?> checkArcaCertificate();
   Future<Uri> configureArcaCertificate(
     String cuit,
@@ -226,6 +227,8 @@ typedef InvoiceCDetails = ({
   String receiverAddress,
   String saleTerms,
 });
+
+typedef PreparedCreditNote = ({InvoiceDraft draft, InvoiceCDetails details});
 
 final class WorkspaceFailure implements Exception {
   const WorkspaceFailure(this.message, {this.httpStatus});

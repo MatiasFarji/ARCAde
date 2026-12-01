@@ -1,4 +1,6 @@
 import 'onboarding.dart';
+import 'invoice_c_dialog.dart';
+import 'billing_period_fields.dart';
 
 import 'package:arca_client/arca_client.dart';
 import 'package:billing_domain/billing_domain.dart';
@@ -27,6 +29,9 @@ class DraftEditor extends StatefulWidget {
     this.padron,
     this.trace,
     this.issue,
+    this.billingSetup,
+    this.loadReceiver,
+    this.issuePrepared,
     this.clientGroups = const [],
     this.billingStatistics,
     this.saveClient,
@@ -49,6 +54,9 @@ class DraftEditor extends StatefulWidget {
   final PadronService? padron;
   final void Function(String)? trace;
   final Future<bool> Function(InvoiceDraft)? issue;
+  final InvoiceBillingSetup? billingSetup;
+  final Future<InvoiceReceiverData> Function(Client)? loadReceiver;
+  final Future<bool> Function(InvoiceDraft, InvoiceCDetails)? issuePrepared;
 
   @override
   State<DraftEditor> createState() => _DraftEditorState();
@@ -58,7 +66,12 @@ class _DraftEditorState extends State<DraftEditor> {
   final _form = GlobalKey<FormState>();
   late final _lines = [
     if (_initial case final original?)
-      for (final item in original.items) _DraftLine(item, widget.products)
+      for (final item in original.items)
+        _DraftLine(
+          sourceItem: item,
+          products: widget.products,
+          lockedSource: widget.prefill != null,
+        )
     else
       _DraftLine(),
   ];
@@ -73,6 +86,8 @@ class _DraftEditorState extends State<DraftEditor> {
   );
   late final _clients = [...widget.clients, unidentifiedFinalConsumer];
   Client? _client;
+  InvoiceReceiverInput? _receiver;
+  final _receiverTarget = GlobalKey();
   int _clientFieldVersion = 0;
 
   String _clientLabel(Client client) =>
@@ -107,7 +122,9 @@ class _DraftEditorState extends State<DraftEditor> {
           .where((value) => value.id == original.client.id)
           .firstOrNull;
       if (existing == null) _clients.add(original.client);
-      _client = existing ?? original.client;
+      _client = widget.prefill != null
+          ? original.client
+          : existing ?? original.client;
     }
     _initialFields = _fields;
     widget.billingStatistics?.call().then<void>((value) {
@@ -146,6 +163,7 @@ class _DraftEditorState extends State<DraftEditor> {
 
   void _selectClient(Client? client) {
     setState(() {
+      _receiver = null;
       _client = client;
       _suggestProduct();
     });
@@ -170,7 +188,9 @@ class _DraftEditorState extends State<DraftEditor> {
 
   Future<void> _leave() async {
     if (_confirmingExit || _issuing) return;
-    if (widget.rehearsal || listEquals(_initialFields, _fields)) {
+    if (widget.prefill != null ||
+        widget.rehearsal ||
+        listEquals(_initialFields, _fields)) {
       Navigator.pop(context);
       return;
     }
@@ -266,6 +286,7 @@ class _DraftEditorState extends State<DraftEditor> {
     if (!mounted) return;
     setState(() {
       _clients.add(client);
+      _receiver = null;
       _client = client;
       _clientFieldVersion++;
       _suggestProduct();
@@ -301,7 +322,26 @@ class _DraftEditorState extends State<DraftEditor> {
     if (draft == null) return;
     setState(() => _issuing = true);
     try {
-      final issued = await widget.issue!(draft);
+      final setup = widget.billingSetup;
+      final receiver = _receiver;
+      final bool issued;
+      if (!_credit && setup != null && widget.issuePrepared != null) {
+        if (receiver == null ||
+            receiver.vatId == null ||
+            (receiver.requiresVat && receiver.vatRate == null))
+          return;
+        issued = await widget.issuePrepared!(draft, (
+          vatId: receiver.vatId!,
+          vatRate: receiver.vatRate,
+          concept: setup.dates.concept,
+          issuedOn: BillingPeriodSelection.format(setup.dates.issuedOn),
+          period: setup.dates.period,
+          receiverAddress: receiver.address,
+          saleTerms: setup.saleTerms,
+        ));
+      } else {
+        issued = await widget.issue!(draft);
+      }
       if (mounted && issued) Navigator.pop(context);
     } finally {
       if (mounted) setState(() => _issuing = false);
@@ -313,6 +353,13 @@ class _DraftEditorState extends State<DraftEditor> {
     final text = Theme.of(context).textTheme;
     final needsClient = widget.guided && _guideNeedsClient;
     final needsProduct = _lines.first.item == null;
+    final receiver = _receiver;
+    final needsReceiver =
+        !_credit &&
+        widget.loadReceiver != null &&
+        (receiver == null ||
+            receiver.vatId == null ||
+            (receiver.requiresVat && receiver.vatRate == null));
     return PopScope<InvoiceDraft>(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -325,7 +372,9 @@ class _DraftEditorState extends State<DraftEditor> {
             appBar: AppBar(
               leading: BackButton(onPressed: _leave),
               title: UiText(
-                widget.original == null
+                widget.prefill != null
+                    ? 'Nota de crédito'
+                    : widget.original == null
                     ? 'Nuevo comprobante'
                     : 'Editar borrador',
               ),
@@ -349,162 +398,181 @@ class _DraftEditorState extends State<DraftEditor> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                UiText(
-                                  'Datos del comprobante',
-                                  style: text.titleLarge,
-                                ),
-                                if (widget.demo)
-                                  const UiText(
-                                    'Usá datos ficticios en esta demostración.',
+                                if (widget.prefill == null) ...[
+                                  UiText(
+                                    'Datos del comprobante',
+                                    style: text.titleLarge,
                                   ),
-                                const SizedBox(height: 20),
-                                DropdownButtonFormField<bool>(
-                                  initialValue: _credit,
-                                  isExpanded: true,
-                                  decoration: const InputDecoration(
-                                    label: UiText('Tipo de comprobante'),
-                                  ),
-                                  items: const [
-                                    DropdownMenuItem(
-                                      value: false,
-                                      child: UiText('Factura'),
-                                    ),
-                                    DropdownMenuItem(
-                                      value: true,
-                                      child: UiText('Nota de crédito'),
-                                    ),
-                                  ],
-                                  onChanged: widget.prefill == null
-                                      ? (value) =>
-                                            setState(() => _credit = value!)
-                                      : null,
-                                ),
-                                const SizedBox(height: 16),
-                                if (_credit) ...[
-                                  if (widget.prefill != null)
+                                  if (widget.demo)
                                     const UiText(
-                                      'Quitá los ítems que no querés acreditar y ajustá las cantidades o los importes de los demás.',
+                                      'Usá datos ficticios en esta demostración.',
                                     ),
-                                  DropdownButtonFormField<int>(
-                                    initialValue: _associatedType,
+                                  const SizedBox(height: 20),
+                                  DropdownButtonFormField<bool>(
+                                    initialValue: _credit,
                                     isExpanded: true,
                                     decoration: const InputDecoration(
-                                      label: UiText('Tipo de factura asociada'),
+                                      label: UiText('Tipo de comprobante'),
                                     ),
                                     items: const [
                                       DropdownMenuItem(
-                                        value: 1,
-                                        child: UiText('Factura A'),
+                                        value: false,
+                                        child: UiText('Factura'),
                                       ),
                                       DropdownMenuItem(
-                                        value: 6,
-                                        child: UiText('Factura B'),
-                                      ),
-                                      DropdownMenuItem(
-                                        value: 11,
-                                        child: UiText('Factura C'),
+                                        value: true,
+                                        child: UiText('Nota de crédito'),
                                       ),
                                     ],
                                     onChanged: widget.prefill == null
-                                        ? (value) => setState(
-                                            () => _associatedType = value!,
-                                          )
+                                        ? (value) =>
+                                              setState(() => _credit = value!)
                                         : null,
                                   ),
-                                  if (_associatedType != 11)
-                                    UiText(
-                                      _associatedType == 1
-                                          ? 'Ingresá los importes a acreditar sin IVA.'
-                                          : 'Ingresá los importes a acreditar con IVA incluido.',
-                                    ),
-                                  const SizedBox(height: 12),
-                                  _referenceField(
-                                    _associatedPoint,
-                                    'Punto de venta de la factura original',
-                                    99999,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  _referenceField(
-                                    _associatedNumber,
-                                    'Número de la factura original',
-                                    99999999,
-                                  ),
                                   const SizedBox(height: 16),
-                                ],
-                                Column(
-                                  key: _clientTarget,
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    Autocomplete<Client>(
-                                      key: ValueKey(_clientFieldVersion),
-                                      initialValue: TextEditingValue(
-                                        text: _client == null
-                                            ? ''
-                                            : _clientLabel(_client!),
+                                  if (_credit) ...[
+                                    DropdownButtonFormField<int>(
+                                      initialValue: _associatedType,
+                                      isExpanded: true,
+                                      decoration: const InputDecoration(
+                                        label: UiText(
+                                          'Tipo de factura asociada',
+                                        ),
                                       ),
-                                      displayStringForOption: _clientLabel,
-                                      optionsBuilder: (value) => _clients.where(
-                                        (client) =>
-                                            matchesSearch(value.text, [
-                                              _clientLabel(client),
-                                              client.taxId,
-                                            ]) ||
-                                            matchesTaxId(
-                                              value.text,
-                                              client.taxId,
-                                            ),
-                                      ),
-                                      onSelected: _selectClient,
-                                      fieldViewBuilder:
-                                          (
-                                            context,
-                                            controller,
-                                            focus,
-                                            submit,
-                                          ) => TextFormField(
-                                            controller: controller,
-                                            focusNode: focus,
-                                            decoration: const InputDecoration(
-                                              label: UiText('Cliente'),
-                                              suffixIcon: Icon(Icons.search),
-                                            ),
-                                            onChanged: (_) {
-                                              if (_client != null)
-                                                _selectClient(null);
-                                            },
-                                            onFieldSubmitted: (_) => submit(),
-                                            validator: (_) => _client == null
-                                                ? uiWords(
-                                                    context,
-                                                    'Elegí un cliente.',
-                                                  )
-                                                : null,
-                                          ),
+                                      items: const [
+                                        DropdownMenuItem(
+                                          value: 1,
+                                          child: UiText('Factura A'),
+                                        ),
+                                        DropdownMenuItem(
+                                          value: 6,
+                                          child: UiText('Factura B'),
+                                        ),
+                                        DropdownMenuItem(
+                                          value: 11,
+                                          child: UiText('Factura C'),
+                                        ),
+                                      ],
+                                      onChanged: widget.prefill == null
+                                          ? (value) => setState(
+                                              () => _associatedType = value!,
+                                            )
+                                          : null,
                                     ),
-                                    if (widget.padron case final padron?)
-                                      Align(
-                                        alignment: Alignment.centerLeft,
-                                        child: TextButton(
-                                          onPressed: () => _lookup(padron),
-                                          child: const UiText(
-                                            'Buscar cliente por DNI o CUIT/CUIL',
-                                          ),
-                                        ),
+                                    if (_associatedType != 11)
+                                      UiText(
+                                        _associatedType == 1
+                                            ? 'Ingresá los importes a acreditar sin IVA.'
+                                            : 'Ingresá los importes a acreditar con IVA incluido.',
                                       ),
-                                    if (widget.padron case final padron?)
-                                      Align(
-                                        alignment: Alignment.centerLeft,
-                                        child: TextButton(
-                                          onPressed: () =>
-                                              _lookup(padron, byName: true),
-                                          child: const UiText(
-                                            clientNameLookupLabel,
-                                          ),
-                                        ),
-                                      ),
+                                    const SizedBox(height: 12),
+                                    _referenceField(
+                                      _associatedPoint,
+                                      'Punto de venta de la factura original',
+                                      99999,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    _referenceField(
+                                      _associatedNumber,
+                                      'Número de la factura original',
+                                      99999999,
+                                    ),
+                                    const SizedBox(height: 16),
                                   ],
-                                ),
+                                  Column(
+                                    key: _clientTarget,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Autocomplete<Client>(
+                                        key: ValueKey(_clientFieldVersion),
+                                        initialValue: TextEditingValue(
+                                          text: _client == null
+                                              ? ''
+                                              : _clientLabel(_client!),
+                                        ),
+                                        displayStringForOption: _clientLabel,
+                                        optionsBuilder: (value) =>
+                                            _clients.where(
+                                              (client) =>
+                                                  matchesSearch(value.text, [
+                                                    _clientLabel(client),
+                                                    client.taxId,
+                                                  ]) ||
+                                                  matchesTaxId(
+                                                    value.text,
+                                                    client.taxId,
+                                                  ),
+                                            ),
+                                        onSelected: _selectClient,
+                                        fieldViewBuilder:
+                                            (
+                                              context,
+                                              controller,
+                                              focus,
+                                              submit,
+                                            ) => TextFormField(
+                                              controller: controller,
+                                              focusNode: focus,
+                                              decoration: const InputDecoration(
+                                                label: UiText('Cliente'),
+                                                suffixIcon: Icon(Icons.search),
+                                              ),
+                                              onChanged: (_) {
+                                                if (_client != null)
+                                                  _selectClient(null);
+                                              },
+                                              onFieldSubmitted: (_) => submit(),
+                                              validator: (_) => _client == null
+                                                  ? uiWords(
+                                                      context,
+                                                      'Elegí un cliente.',
+                                                    )
+                                                  : null,
+                                            ),
+                                      ),
+                                      if (widget.padron case final padron?)
+                                        Align(
+                                          alignment: Alignment.centerLeft,
+                                          child: TextButton(
+                                            onPressed: () => _lookup(padron),
+                                            child: const UiText(
+                                              'Buscar cliente por DNI o CUIT/CUIL',
+                                            ),
+                                          ),
+                                        ),
+                                      if (widget.padron case final padron?)
+                                        Align(
+                                          alignment: Alignment.centerLeft,
+                                          child: TextButton(
+                                            onPressed: () =>
+                                                _lookup(padron, byName: true),
+                                            child: const UiText(
+                                              clientNameLookupLabel,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  if (_client case final client?
+                                      when !_credit &&
+                                          widget.loadReceiver != null)
+                                    Padding(
+                                      key: _receiverTarget,
+                                      padding: const EdgeInsets.only(top: 12),
+                                      child: InvoiceReceiverEditor(
+                                        key: ObjectKey(client),
+                                        load: () =>
+                                            widget.loadReceiver!(client),
+                                        onChanged: (value) {
+                                          if (mounted &&
+                                              identical(_client, client)) {
+                                            setState(() => _receiver = value);
+                                          }
+                                        },
+                                      ),
+                                    ),
+                                ],
                                 for (final line in _lines)
                                   _lineFields(context, line),
                                 if (widget.prefill == null)
@@ -518,7 +586,8 @@ class _DraftEditorState extends State<DraftEditor> {
                                       label: const UiText('Agregar ítem'),
                                     ),
                                   ),
-                                if (!_credit || _associatedType == 11)
+                                if (widget.prefill == null &&
+                                    (!_credit || _associatedType == 11))
                                   const Padding(
                                     padding: EdgeInsets.only(top: 8),
                                     child: UiText(
@@ -541,7 +610,9 @@ class _DraftEditorState extends State<DraftEditor> {
                                 const SizedBox(height: 20),
                                 FilledButton(
                                   key: _issueTarget,
-                                  onPressed: _issuing
+                                  onPressed:
+                                      _issuing ||
+                                          (_client != null && needsReceiver)
                                       ? null
                                       : widget.issue == null
                                       ? _submit
@@ -585,6 +656,8 @@ class _DraftEditorState extends State<DraftEditor> {
                   ? _clientTarget
                   : needsProduct
                   ? _productTarget
+                  : needsReceiver
+                  ? _receiverTarget
                   : _issueTarget,
               step: GuideStep.invoice,
               message: needsClient
@@ -593,7 +666,9 @@ class _DraftEditorState extends State<DraftEditor> {
                         : 'Buscá por CUIT o nombre. También podés elegir Consumidor final sin identificar.'
                   : needsProduct
                   ? 'Elegí un producto del catálogo o completá el concepto, la cantidad y el precio.'
-                  : 'Abrí los datos de emisión para ver el concepto Servicios y los períodos.',
+                  : needsReceiver
+                  ? 'Elegí la condición del receptor.'
+                  : 'Revisá los datos y continuá con la emisión.',
               detail: needsClient && widget.demo
                   ? Padding(
                       padding: const EdgeInsets.only(top: 8),
@@ -674,7 +749,8 @@ class _DraftEditorState extends State<DraftEditor> {
         if (widget.prefill != null &&
             source != null &&
             subtotal != null &&
-            subtotal.cents > source.subtotal.cents) {
+            (subtotal.cents > source.subtotal.cents ||
+                line.item!.unitPrice.cents > source.unitPrice.cents)) {
           return uiWords(
             context,
             'El importe supera el total facturado de este ítem.',
@@ -767,7 +843,11 @@ class _DraftEditorState extends State<DraftEditor> {
 }
 
 class _DraftLine {
-  _DraftLine([this.sourceItem, List<Product> products = const []]) {
+  _DraftLine({
+    this.sourceItem,
+    List<Product> products = const [],
+    this.lockedSource = false,
+  }) {
     final item = sourceItem;
     if (item == null) return;
     product = products.where((value) => value.id == item.productId).firstOrNull;
@@ -780,6 +860,7 @@ class _DraftLine {
   }
 
   final InvoiceItem? sourceItem;
+  final bool lockedSource;
 
   final description = TextEditingController();
   final quantity = TextEditingController(text: '1');
@@ -808,9 +889,10 @@ class _DraftLine {
       description: description.text.trim(),
       quantity: quantityValue,
       unitPrice: unitPrice,
-      productId: product?.id,
+      productId: lockedSource ? sourceItem?.productId : product?.id,
       sku: sku.text.trim(),
-      updateCatalogPrice: product?.unitPrice.cents != unitPrice.cents,
+      updateCatalogPrice:
+          !lockedSource && product?.unitPrice.cents != unitPrice.cents,
     );
   }
 

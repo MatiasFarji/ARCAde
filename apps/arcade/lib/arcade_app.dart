@@ -1738,27 +1738,35 @@ class _WorkspaceState extends State<_Workspace> {
     }
   }
 
-  Future<void> _newDraft([
+  Future<void> _newDraft({
     InvoiceDraft? original,
-    InvoiceDraft? prefill,
-  ]) async {
+    PreparedCreditNote? credit,
+    bool startWithBilling = false,
+  }) async {
     if (!_canEdit) return;
-    List<Client> clients;
-    List<Product> products;
-    List<List<String>> groups;
-    try {
-      clients = await _clients;
-      groups = await _clientGroups;
-      products = await widget.workspace?.products() ?? [];
-    } catch (_) {
-      if (mounted) _notice('No se pudieron cargar clientes y productos.');
-      return;
+    List<Client> clients = const [];
+    List<Product> products = const [];
+    List<List<String>> groups = const [];
+    if (credit == null) {
+      try {
+        clients = await _clients;
+        groups = await _clientGroups;
+        products = await widget.workspace?.products() ?? [];
+      } catch (_) {
+        if (mounted) _notice('No se pudieron cargar clientes y productos.');
+        return;
+      }
     }
     if (!mounted || !_canEdit) return;
     final guided = !_demo && _guiding && _guideStep == GuideStep.invoice;
     final rehearsal = _practice;
     final padron = widget.padron ?? widget.workspace?.padron;
     final workspace = widget.workspace;
+    final canIssue =
+        workspace != null && _connection.status == ConnectionStatus.linked;
+    final needsSetup = canIssue && startWithBilling;
+    final setup = needsSetup ? await _chooseInvoiceBilling() : null;
+    if (!mounted || !_canEdit || (needsSetup && setup == null)) return;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     InvoiceIssueResult? authorized;
     final draft = await Navigator.of(context).push<InvoiceDraft>(
@@ -1773,9 +1781,32 @@ class _WorkspaceState extends State<_Workspace> {
                   if (mounted) setState(_reloadLocal);
                 },
           original: original,
-          prefill: prefill,
+          prefill: credit?.draft,
+          billingSetup: setup,
+          loadReceiver: setup == null
+              ? null
+              : (client) async => (
+                  vat: await workspace!.invoiceCVat(client.taxId),
+                  address: (await workspace.invoiceReceiverDetails(client))
+                      .address,
+                  requiresVat: await workspace.invoicesRequireVat(),
+                ),
+          issuePrepared: setup == null
+              ? null
+              : (draft, details) async {
+                  if (rehearsal) {
+                    return _confirmInvoice(draft, details, rehearsal: true);
+                  }
+                  authorized = await _issueInvoiceC(
+                    workspace!,
+                    draft,
+                    prepared: details,
+                    monthOffset: setup.dates.monthlyOffset,
+                  );
+                  return authorized != null;
+                },
           products: products,
-          billingStatistics: _useBillingStatistics
+          billingStatistics: credit == null && _useBillingStatistics
               ? _statisticsWorkspace?.billingStatistics
               : null,
           demo: _demo || widget.demoMode,
@@ -1784,13 +1815,13 @@ class _WorkspaceState extends State<_Workspace> {
           rehearsal: rehearsal,
           padron: padron,
           trace: _diagnostics.record,
-          issue:
-              workspace == null || _connection.status != ConnectionStatus.linked
+          issue: !canIssue
               ? null
               : (draft) async {
                   authorized = await _issueInvoiceC(
-                    workspace,
+                    workspace!,
                     draft,
+                    prepared: credit?.details,
                     guided: guided,
                     rehearsal: rehearsal,
                   );
@@ -1839,7 +1870,7 @@ class _WorkspaceState extends State<_Workspace> {
     if (workspace == null || !_canEdit) return;
     try {
       final prefill = await workspace.prepareCreditNote(invoice);
-      if (mounted) await _newDraft(null, prefill);
+      if (mounted) await _newDraft(credit: prefill);
     } on WorkspaceFailure catch (error) {
       if (mounted) _notice(error.message);
     } on Exception {
@@ -1852,12 +1883,32 @@ class _WorkspaceState extends State<_Workspace> {
     InvoiceDraft draft, {
     bool guided = false,
     bool rehearsal = false,
+    InvoiceCDetails? prepared,
+    int? monthOffset,
   }) async {
     if (_foregroundIssuance || _practice && !rehearsal) return null;
     _foregroundIssuance = true;
     try {
       await _syncJob;
       if (!mounted) return null;
+      if (prepared != null) {
+        final point = draft.creditNoteFor == null
+            ? await workspace.arcadeBillingPoint()
+            : null;
+        if (!mounted) return null;
+        final confirmed = await _confirmInvoice(
+          draft,
+          prepared,
+          rehearsal: rehearsal,
+          point: point,
+        );
+        if (!mounted || !confirmed || rehearsal) return null;
+        return await workspace.issueInvoiceC(
+          draft,
+          prepared,
+          monthOffset: monthOffset,
+        );
+      }
       final point = await workspace.arcadeBillingPoint();
       final receiverDetails = await workspace.invoiceReceiverDetails(
         draft.client,
@@ -1871,6 +1922,10 @@ class _WorkspaceState extends State<_Workspace> {
           ? await workspace.invoicesRequireVat()
           : associated.documentType != 11;
       if (!mounted) return null;
+      final setup = associated == null
+          ? await _chooseInvoiceBilling(receiverDetails.saleTerms)
+          : null;
+      if (!mounted || (associated == null && setup == null)) return null;
       final details = await showDialog<InvoiceCDetails>(
         context: context,
         builder: (_) => InvoiceCDialog(
@@ -1885,10 +1940,15 @@ class _WorkspaceState extends State<_Workspace> {
               ? _priceIncludesVat
               : associated.documentType == 6,
           receiverDetails: receiverDetails,
+          billingSetup: setup,
         ),
       );
       if (!mounted || details == null || rehearsal) return null;
-      return await workspace.issueInvoiceC(draft, details);
+      return await workspace.issueInvoiceC(
+        draft,
+        details,
+        monthOffset: setup?.dates.monthlyOffset,
+      );
     } on WorkspaceFailure catch (error) {
       if (mounted) _notice(error.message);
     } on ArcaProtocolException catch (error) {
@@ -1905,6 +1965,119 @@ class _WorkspaceState extends State<_Workspace> {
       _foregroundIssuance = false;
     }
     return null;
+  }
+
+  Future<InvoiceBillingSetup?> _chooseInvoiceBilling([
+    String? saleTerms,
+  ]) async {
+    BillingStatistics? statistics;
+    if (_useBillingStatistics) {
+      try {
+        statistics = await _statisticsWorkspace?.billingStatistics();
+      } on Exception {
+        _diagnostics.record('Estadísticas: no se pudo sugerir el concepto.');
+      }
+    }
+    if (!mounted) return null;
+    final concept = statistics?.preferredConcept ?? 1;
+    var dates = BillingPeriodSelection(
+      issuedOn: billingIssueDate(),
+      concept: concept,
+    );
+    if (statistics?.monthOffsets[concept] case final offset?
+        when concept != 1) {
+      dates = dates.withPreset(offset, 'Mes');
+    }
+    return showDialog<InvoiceBillingSetup>(
+      context: context,
+      builder: (_) => InvoiceBillingDialog(
+        initial: (
+          dates: dates,
+          saleTerms: invoiceSaleTermsOrDefault(saleTerms),
+        ),
+      ),
+    );
+  }
+
+  Future<bool> _confirmInvoice(
+    InvoiceDraft draft,
+    InvoiceCDetails details, {
+    required bool rehearsal,
+    int? point,
+  }) async {
+    final associated = draft.creditNoteFor;
+    final rate = details.vatRate;
+    final total =
+        rate
+            ?.amounts(
+              draft,
+              inclusive: associated == null
+                  ? _priceIncludesVat
+                  : associated.documentType == 6,
+            )
+            .total ??
+        draft.subtotal;
+    if (draft.client.taxId?.trim().isNotEmpty != true &&
+        consumerFinalRequiresIdentification(total)) {
+      _notice(finalConsumerIdentificationMessage);
+      return false;
+    }
+    final title = rehearsal
+        ? 'Revisar comprobante de práctica'
+        : widget.demoMode
+        ? 'Emitir comprobante de demostración'
+        : switch (associated?.documentType) {
+            1 => 'Emitir Nota de crédito A en producción',
+            6 => 'Emitir Nota de crédito B en producción',
+            11 => 'Emitir Nota de crédito C en producción',
+            _ when rate == null => 'Emitir Factura C en producción',
+            _ when regularInvoiceClass(details.vatId) == 'A' =>
+              'Emitir Factura A en producción',
+            _ => 'Emitir Factura B en producción',
+          };
+    return await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: UiText(title),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 8,
+              children: [
+                CopyableText(
+                  child: Text(
+                    associated == null
+                        ? '${draft.client.name} · ${total.display}'
+                        : total.display,
+                  ),
+                ),
+                if (point != null)
+                  CopyableText(
+                    child: UiText(
+                      'Punto de venta ARCAde · ${point.toString().padLeft(5, '0')}',
+                    ),
+                  ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const UiText('Volver'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: UiText(
+                  rehearsal
+                      ? 'Terminar práctica'
+                      : widget.demoMode
+                      ? 'Simular emisión'
+                      : 'Confirmar y solicitar CAE',
+                ),
+              ),
+            ],
+          ),
+        ) ??
+        false;
   }
 
   Future<void> _deleteDraft(InvoiceDraft draft) async {
@@ -4259,7 +4432,7 @@ class _WorkspaceState extends State<_Workspace> {
             Center(
               child: FilledButton.icon(
                 key: _guideTargets[GuideStep.invoice],
-                onPressed: _newDraft,
+                onPressed: () => _newDraft(startWithBilling: true),
                 icon: const Icon(Icons.add),
                 label: const UiText('Nuevo comprobante'),
               ),
@@ -4748,7 +4921,7 @@ class _WorkspaceState extends State<_Workspace> {
           period: row.details.period,
           receiverAddress: row.details.receiverAddress,
           saleTerms: row.details.saleTerms,
-        ));
+        ), monthOffset: row.invoice.dates.monthlyOffset);
         if (!mounted) break;
         onIssued(index, result.message);
         if (result.invoice case final invoice?) emailable.add(invoice);
@@ -4896,7 +5069,7 @@ class _WorkspaceState extends State<_Workspace> {
                           children: [
                             TextButton(
                               onPressed: _canEdit
-                                  ? () => _newDraft(draft)
+                                  ? () => _newDraft(original: draft)
                                   : null,
                               child: const UiText('Editar'),
                             ),
