@@ -63,6 +63,7 @@ final class GoogleWorkspace
         DriveDiagnosticsWorkspace,
         GmailWorkspace,
         WhatsAppPairingWorkspace,
+        AuthorizationBackupWorkspace,
         WhatsAppWorkspace,
         GoogleBrowserAuthorization,
         TemplateWorkspace {
@@ -1172,7 +1173,8 @@ final class GoogleWorkspace
     String raw,
   ) {
     final decoded = jsonDecode(raw);
-    if (decoded case {'version': 1, 'unlinked': true}) return null;
+    if (decoded case {'version': 1, 'unlinked': true} ||
+        {'version': 1, 'backupRemoved': true}) return null;
     if (decoded
         case {
           'version': 1,
@@ -1187,6 +1189,14 @@ final class GoogleWorkspace
     );
   }
 
+  static bool _isLocalWhatsAppPairing(String? raw) {
+    final decoded = raw == null ? null : jsonDecode(raw);
+    return switch (decoded) {
+      {'backupToDrive': false} => true,
+      _ => false,
+    };
+  }
+
   Future<void> _restoreWhatsAppAddress(GoogleDrive drive, String folder) async {
     final key = _whatsappStorageKey;
     if (key == null) return;
@@ -1194,14 +1204,27 @@ final class GoogleWorkspace
     try {
       final remote = await drive.readWhatsAppBackup(folder);
       if (!isCurrent()) return;
+      final local = await _secure.read(key: key);
+      if (!isCurrent()) return;
+      if (_isLocalWhatsAppPairing(local)) {
+        _whatsappAddress = _decodeWhatsAppPairing(local!)?.address;
+        return;
+      }
       if (remote == null) {
-        final local = await _secure.read(key: key);
-        if (!isCurrent() || local == null) return;
+        if (local == null) return;
         final pairing = _decodeWhatsAppPairing(local);
         if (pairing == null) return;
         _whatsappAddress = pairing.address;
         await drive.writeWhatsAppBackup(folder, local);
         trace?.call('WhatsApp: autorización local respaldada en Drive.');
+        return;
+      }
+      if (jsonDecode(remote.content) case {'version': 1, 'backupRemoved': true}) {
+        final pairing = local == null ? null : _decodeWhatsAppPairing(local);
+        if (pairing != null) {
+          await _secure.write(key: key, value: _localWhatsAppRecord(pairing));
+        }
+        if (isCurrent()) _whatsappAddress = pairing?.address;
         return;
       }
       final pairing = _decodeWhatsAppPairing(remote.content);
@@ -1253,17 +1276,30 @@ final class GoogleWorkspace
   }
 
   @override
-  Future<void> saveWhatsAppPairing(String address, String credentials) async {
+  Future<void> saveWhatsAppPairing(String address, String credentials, {bool backupToDrive = true}) async {
     final key = _whatsappStorageKey;
     if (key == null) {
       throw const WorkspaceFailure('Abrí el perfil para actualizar WhatsApp.');
     }
-    final (drive, folder) = await _whatsAppDriveAccess(key);
     final raw = jsonEncode({
       'version': 1,
       'address': address,
       'credentials': credentials,
+      if (!backupToDrive) 'backupToDrive': false,
     });
+    if (!backupToDrive) {
+      final current = await _readWhatsAppPairing(key);
+      if (current != null &&
+          current != (address: address, credentials: credentials)) {
+        throw const WorkspaceFailure(
+          'Desvinculá el dispositivo anterior antes de volver a vincular.',
+        );
+      }
+      await _secure.write(key: key, value: raw);
+      if (_whatsappStorageKey == key) _whatsappAddress = address;
+      return;
+    }
+    final (drive, folder) = await _whatsAppDriveAccess(key);
     final remote = await drive.readWhatsAppBackup(folder);
     final current = remote == null
         ? await _readWhatsAppPairing(key)
@@ -1287,6 +1323,57 @@ final class GoogleWorkspace
   }
 
   @override
+  Future<({bool arca, bool whatsapp})> authorizationBackups() async {
+    final access = _certificateAccess;
+    if (_demo || access == null) return (arca: false, whatsapp: false);
+    final (drive, folder) = access;
+    final results = await Future.wait([
+      drive.hasArcaCertificateBackup(folder),
+      drive.readWhatsAppBackup(folder).then(
+        (remote) => remote != null && _decodeWhatsAppPairing(remote.content) != null,
+      ),
+    ]);
+    return (arca: results[0], whatsapp: results[1]);
+  }
+
+  @override
+  Future<void> deleteArcaAuthorizationBackup() =>
+      _withArcaCertificate((setup, _) async {
+        final (drive, folder) = _certificateAccess!;
+        await _certificateBackupChecks[folder];
+        await setup.disableDriveBackup();
+        await drive.deleteArcaCertificateBackups(folder);
+      }, reuseDriveCheck: true);
+
+  static String _localWhatsAppRecord(({String address, String credentials}) pairing) =>
+      jsonEncode({
+        'version': 1,
+        'address': pairing.address,
+        'credentials': pairing.credentials,
+        'backupToDrive': false,
+      });
+
+  @override
+  Future<void> deleteWhatsAppAuthorizationBackup() async {
+    final key = _whatsappStorageKey;
+    if (key == null) throw const WorkspaceFailure('Abrí el perfil para actualizar WhatsApp.');
+    final (drive, folder) = await _whatsAppDriveAccess(key);
+    final remote = await drive.readWhatsAppBackup(folder);
+    if (remote == null || _decodeWhatsAppPairing(remote.content) == null) return;
+    final local = await _readWhatsAppPairing(key);
+    final pairing = local ?? _decodeWhatsAppPairing(remote.content)!;
+    await _secure.write(key: key, value: _localWhatsAppRecord(pairing));
+    // A marker prevents devices using the previous backup from uploading it again.
+    await drive.writeWhatsAppBackup(
+      folder,
+      jsonEncode({'version': 1, 'backupRemoved': true}),
+      id: remote.id,
+      etag: remote.etag,
+    );
+    if (_whatsappStorageKey == key) _whatsappAddress = pairing.address;
+  }
+
+  @override
   Future<void> unlinkWhatsApp() => _removeWhatsAppPairing(revoke: true);
 
   @override
@@ -1297,6 +1384,22 @@ final class GoogleWorkspace
     final key = _whatsappStorageKey;
     if (key == null) {
       throw const WorkspaceFailure('Abrí el perfil para actualizar WhatsApp.');
+    }
+    final raw = await _secure.read(key: key);
+    if (_isLocalWhatsAppPairing(raw)) {
+      final pairing = _decodeWhatsAppPairing(raw!);
+      if (revoke && pairing != null) {
+        await unlinkWhatsAppDevice(
+          pairing.credentials,
+          trace: (message) => trace?.call('WhatsApp: $message'),
+        );
+      }
+      await _secure.write(
+        key: key,
+        value: jsonEncode({'version': 1, 'unlinked': true, 'backupToDrive': false}),
+      );
+      if (_whatsappStorageKey == key) _whatsappAddress = null;
+      return;
     }
     final (drive, folder) = await _whatsAppDriveAccess(key);
     final remote = await drive.readWhatsAppBackup(folder);
@@ -3770,6 +3873,7 @@ final class GoogleWorkspace
     if (!canAdopt() || _certificateBackupChecks.containsKey(access.$2))
       return null;
     final setup = _certificateSetup(local, access);
+    if (!await setup.backupEnabled || !canAdopt()) return null;
     return setup.syncBackup(
       cuit: profile.cuit,
       current: _profileCertificates[profile]?.status,
@@ -3830,6 +3934,7 @@ final class GoogleWorkspace
   Future<Uri> configureArcaCertificate(
     String cuit,
     String password, {
+    bool backupToDrive = true,
     SelectArcaPointOfSale? selectPointOfSale,
     ConfirmIssuerDetails? confirmIssuerDetails,
   }) => _withArcaCertificate((setup, _) async {
@@ -3841,6 +3946,7 @@ final class GoogleWorkspace
     final backup = await setup.enroll(
       cuit,
       password,
+      backupToDrive: backupToDrive,
       selectPointOfSale: selectPointOfSale,
       confirmIssuerDetails: saved != null || confirmIssuerDetails == null
           ? null
@@ -3928,6 +4034,7 @@ final class GoogleWorkspace
                   )
                 : folder;
           },
+    hasBackupFolder: access == null ? null : () => access.$1.hasArcaCertificateBackupFolder(access.$2),
     download: access == null
         ? null
         : () => access.$1.arcaCertificateBackups(

@@ -261,6 +261,19 @@ void main() {
     expect(await online.pairedWhatsAppAddress(), isNull);
     await online.saveWhatsAppPairing(whatsappAddress, whatsappCredentials);
     expect(whatsappBackup?['credentials'], whatsappCredentials);
+    await online.deleteWhatsAppAuthorizationBackup();
+    expect(whatsappBackup, {'version': 1, 'backupRemoved': true});
+    await online.switchProfile(cuit, '');
+    expect(await online.pairedWhatsAppAddress(), whatsappAddress);
+    await online.clearLocalWhatsAppPairing();
+    await online.saveWhatsAppPairing(
+      whatsappAddress,
+      whatsappCredentials,
+      backupToDrive: false,
+    );
+    await online.switchProfile(cuit, '');
+    expect(await online.pairedWhatsAppAddress(), whatsappAddress);
+    expect(whatsappBackup, {'version': 1, 'backupRemoved': true});
     expect(await online.loadLanguage('es'), 'en');
     await online.syncSharedSettings();
     expect(online.useBillingStatistics, isTrue);

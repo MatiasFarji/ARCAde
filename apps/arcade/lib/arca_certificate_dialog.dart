@@ -5,6 +5,7 @@ import 'ui_words.dart';
 
 import 'arca_request_progress.dart';
 import 'workspace.dart';
+import 'authorization_backup_checkbox.dart';
 
 final class ArcaCertificateDialog<T extends Object> extends StatefulWidget {
   const ArcaCertificateDialog({
@@ -15,14 +16,16 @@ final class ArcaCertificateDialog<T extends Object> extends StatefulWidget {
     this.title = 'Configurar ARCA',
     this.description,
     this.demo = false,
+    this.offerDriveBackup = false,
   });
 
-  final Future<T?> Function(String, String) configure;
+  final Future<T?> Function(String, String, bool) configure;
   final String? existingCuit;
   final String? fixedCuit;
   final String title;
   final String? description;
   final bool demo;
+  final bool offerDriveBackup;
 
   @override
   State<ArcaCertificateDialog<T>> createState() =>
@@ -37,6 +40,7 @@ class _ArcaCertificateDialogState<T extends Object>
   bool get _hasExistingCertificate => widget.existingCuit != null;
   final _password = TextEditingController();
   bool _busy = false;
+  bool _backupToDrive = true;
   late final _progress = ArcaRequestProgress(
     widget.description != null
         ? 8
@@ -70,7 +74,7 @@ class _ArcaCertificateDialogState<T extends Object>
     });
     try {
       final folder = await _progress.run(
-        () => widget.configure(cuit, password),
+        () => widget.configure(cuit, password, _backupToDrive),
       );
       if (!mounted) return;
       setState(() => _busy = false);
@@ -144,6 +148,11 @@ class _ArcaCertificateDialogState<T extends Object>
                 onSubmitted: (_) {
                   if (!_busy) _submit();
                 },
+              ),
+            if (widget.offerDriveBackup)
+              AuthorizationBackupCheckbox(
+                value: _backupToDrive,
+                onChanged: _busy ? null : (value) => setState(() => _backupToDrive = value!),
               ),
             if (_busy) ...[
               const SizedBox(height: 12),

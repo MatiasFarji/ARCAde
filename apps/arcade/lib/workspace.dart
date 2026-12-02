@@ -80,9 +80,15 @@ abstract interface class GmailWorkspace {
   });
 }
 
+abstract interface class AuthorizationBackupWorkspace {
+  Future<({bool arca, bool whatsapp})> authorizationBackups();
+  Future<void> deleteArcaAuthorizationBackup();
+  Future<void> deleteWhatsAppAuthorizationBackup();
+}
+
 abstract interface class WhatsAppPairingWorkspace {
   Future<String?> pairedWhatsAppAddress();
-  Future<void> saveWhatsAppPairing(String address, String credentials);
+  Future<void> saveWhatsAppPairing(String address, String credentials, {bool backupToDrive = true});
   Future<void> unlinkWhatsApp();
   Future<void> clearLocalWhatsAppPairing();
 }
@@ -169,6 +175,7 @@ abstract interface class Workspace implements DraftRepository {
   Future<Uri> configureArcaCertificate(
     String cuit,
     String password, {
+    bool backupToDrive = true,
     SelectArcaPointOfSale? selectPointOfSale,
     ConfirmIssuerDetails? confirmIssuerDetails,
   });

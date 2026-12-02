@@ -1173,7 +1173,7 @@ void main() {
                     opened = await showDialog<Uri>(
                       context: context,
                       builder: (_) => ArcaCertificateDialog(
-                        configure: (cuit, password) async {
+                        configure: (cuit, password, _) async {
                           expect(cuit, '23100000016');
                           expect(password, 'fixture-password');
                           return folder;
@@ -2780,6 +2780,7 @@ final class _TestWorkspace implements Workspace {
   Future<Uri> configureArcaCertificate(
     String cuit,
     String password, {
+    bool backupToDrive = true,
     SelectArcaPointOfSale? selectPointOfSale,
     ConfirmIssuerDetails? confirmIssuerDetails,
   }) async => Uri.https('drive.google.com', '/drive/folders/test');
@@ -3095,7 +3096,7 @@ final class _PairingWorkspace extends _TestWorkspace
   Future<String?> pairedWhatsAppAddress() async => address;
 
   @override
-  Future<void> saveWhatsAppPairing(String address, String credentials) async {}
+  Future<void> saveWhatsAppPairing(String address, String credentials, {bool backupToDrive = true}) async {}
 
   @override
   Future<void> unlinkWhatsApp() async {

@@ -7,6 +7,7 @@ import 'package:whatsapp_client/whatsapp_client.dart';
 
 import 'ui_words.dart';
 import 'workspace.dart';
+import 'authorization_backup_checkbox.dart';
 
 final class WhatsAppPairingDialog extends StatefulWidget {
   const WhatsAppPairingDialog({super.key, required this.workspace, this.trace});
@@ -28,6 +29,7 @@ class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
   String? _challenge;
   String? _error;
   bool _saving = false;
+  bool _backupToDrive = true;
 
   Future<void> _start() async {
     if (_attempt != null) return;
@@ -57,11 +59,12 @@ class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
       if (!mounted || !identical(_attempt, attempt)) return;
       setState(() => _saving = true);
       widget.trace?.call(
-        'Vinculación: guardando autorización en Drive y en este dispositivo.',
+        'Vinculación: guardando autorización.',
       );
       await widget.workspace.saveWhatsAppPairing(
         result.address,
         result.credentials,
+        backupToDrive: _backupToDrive,
       );
       widget.trace?.call('Vinculación: autorización guardada.');
       if (mounted) Navigator.pop(context, true);
@@ -176,6 +179,10 @@ class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
               const SizedBox(height: 12),
               const UiText('Esperando la confirmación de WhatsApp…'),
             ],
+            AuthorizationBackupCheckbox(
+              value: _backupToDrive,
+              onChanged: _attempt != null ? null : (value) => setState(() => _backupToDrive = value!),
+            ),
             if (_attempt != null && _challenge == null || _saving) ...[
               const SizedBox(height: 12),
               const LinearProgressIndicator(),

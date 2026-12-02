@@ -138,6 +138,13 @@ final class GoogleDrive {
     return Uri.https('drive.google.com', '/drive/folders/$version');
   }
 
+  Future<bool> hasArcaCertificateBackupFolder(String rootFolder) async =>
+      await _certificateEntry(rootFolder, 'arca_certs') != null;
+
+  Future<bool> hasArcaCertificateBackup(String rootFolder) async {
+    return !await arcaCertificateBackups(rootFolder).isEmpty;
+  }
+
   Future<void> deleteArcaCertificateBackups(String rootFolder) async {
     final folders = <String>{};
     String? page;

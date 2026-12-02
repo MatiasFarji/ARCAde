@@ -22,6 +22,7 @@ final class ArcaCertificateSetup implements CmsSigner {
     required this.secure,
     required this.accountRoot,
     this.backup,
+    this.hasBackupFolder,
     this.download,
     this.trace,
     this.scopeId,
@@ -36,6 +37,7 @@ final class ArcaCertificateSetup implements CmsSigner {
   final Directory accountRoot;
   final Future<Uri> Function(String, Map<String, String>)? backup;
   final Stream<Map<String, String>> Function()? download;
+  final Future<bool> Function()? hasBackupFolder;
 
   final String? scopeId;
   final DemoCertificateAuthority? demoAuthority;
@@ -43,6 +45,11 @@ final class ArcaCertificateSetup implements CmsSigner {
 
   String get _scope => 'arcade.arca.${scopeId ?? p.basename(accountRoot.path)}';
   String get _active => '$_scope.active';
+  String get _backupPreference => '$_scope.backup-to-drive';
+  Future<void> disableDriveBackup() =>
+      secure.write(key: _backupPreference, value: 'false');
+  Future<bool> get backupEnabled async =>
+      await secure.read(key: _backupPreference) != 'false';
   String get _pointKey => '$_scope.arcade-point';
   String get _pending => '$_scope.pending-enrollment';
   String get _issuerKey => '$_scope.issuer';
@@ -112,6 +119,7 @@ final class ArcaCertificateSetup implements CmsSigner {
       if (status != null &&
           (expectedCuit == null || status.cuit == expectedCuit)) {
         Future<void> verifyBackup() async {
+          if (hasBackupFolder != null && !await hasBackupFolder!()) return;
           trace?.call(
             'ARCA: certificado local válido, verificando respaldo en Drive.',
           );
@@ -121,6 +129,7 @@ final class ArcaCertificateSetup implements CmsSigner {
           );
         }
 
+        if (!await backupEnabled) return status;
         if (deferLocalBackup == null) {
           await verifyBackup();
         } else {
@@ -129,6 +138,7 @@ final class ArcaCertificateSetup implements CmsSigner {
         return status;
       }
     }
+    if (!await backupEnabled || download == null) return null;
     trace?.call('ARCA: buscando un certificado válido en Drive.');
     await for (final files in download!()) {
       final material = _CertificateMaterial.fromBackup(files);
@@ -395,6 +405,7 @@ final class ArcaCertificateSetup implements CmsSigner {
   Future<Uri> enroll(
     String cuit,
     String password, {
+    bool backupToDrive = true,
     SelectArcaPointOfSale? selectPointOfSale,
     ConfirmIssuerDetails? confirmIssuerDetails,
   }) async {
@@ -403,6 +414,7 @@ final class ArcaCertificateSetup implements CmsSigner {
         'Ingresá un CUIT de 11 dígitos y la clave fiscal.',
       );
     }
+    await secure.write(key: _backupPreference, value: backupToDrive.toString());
     if (demoAuthority case final authority?) {
       return _enrollDemo(
         cuit,
@@ -566,10 +578,13 @@ final class ArcaCertificateSetup implements CmsSigner {
     return url;
   }
 
-  Future<Uri> _backup(_CertificateMaterial material) => backup!(
-    sha256.convert(utf8.encode(material.pem!)).toString(),
-    _backupFiles(material),
-  );
+  Future<Uri> _backup(_CertificateMaterial material) async {
+    if (!await backupEnabled) return Uri(scheme: 'arcade-local', path: '/arca');
+    return backup!(
+      sha256.convert(utf8.encode(material.pem!)).toString(),
+      _backupFiles(material),
+    );
+  }
 
   static Map<String, String> _backupFiles(_CertificateMaterial material) => {
     'arcade.key': material.key,

@@ -2790,6 +2790,62 @@ class _WorkspaceState extends State<_Workspace> {
         _ => null,
       };
 
+  Object? _authorizationBackupScope;
+  Future<({bool arca, bool whatsapp})>? _authorizationBackups;
+  bool _deletingAuthorizationBackup = false;
+
+  Object get _backupScope => (widget.workspace, _profiles?.activeProfile, _connection.account);
+
+  Future<({bool arca, bool whatsapp})>? _loadAuthorizationBackups() {
+    final workspace = widget.workspace;
+    if (workspace is! AuthorizationBackupWorkspace ||
+        _connection.status != ConnectionStatus.linked ||
+        _profileRequired || widget.demoMode) return null;
+    final scope = _backupScope;
+    if (_authorizationBackupScope != scope || _authorizationBackups == null) {
+      _authorizationBackupScope = scope;
+      _authorizationBackups = (workspace as AuthorizationBackupWorkspace).authorizationBackups();
+    }
+    return _authorizationBackups;
+  }
+
+  Future<void> _deleteAuthorizationBackup({required bool arca}) async {
+    final workspace = widget.workspace;
+    if (workspace is! AuthorizationBackupWorkspace || _deletingAuthorizationBackup) return;
+    final scope = _backupScope;
+    final confirmation = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const UiText('Eliminar copia de autorización de Google Drive'),
+        content: const UiText('La autorización de este dispositivo se conserva. Tus otros dispositivos ya no podrán recuperarla desde Drive.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const UiText('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const UiText('Eliminar copia')),
+        ],
+      ),
+    );
+    if (!mounted || confirmation != true || scope != _backupScope ||
+        _deletingAuthorizationBackup || _changingWhatsApp || _whatsappBusy || _arcaDialogOpen) return;
+    setState(() => _deletingAuthorizationBackup = true);
+    try {
+      final backups = workspace as AuthorizationBackupWorkspace;
+      if (arca) {
+        await backups.deleteArcaAuthorizationBackup();
+      } else {
+        await backups.deleteWhatsAppAuthorizationBackup();
+      }
+      if (mounted) _notice('Se eliminó la copia de autorización de Google Drive.');
+    } on Exception {
+      if (mounted) _notice('No se pudo eliminar la copia de autorización de Google Drive.');
+    } finally {
+      if (mounted) setState(() {
+        _deletingAuthorizationBackup = false;
+        _authorizationBackups = null;
+        if (!arca) _whatsappAddress = null;
+      });
+    }
+  }
+
   Object? _whatsappSettingsScope;
   Future<String?>? _whatsappAddress;
   bool _changingWhatsApp = false;
@@ -2814,8 +2870,8 @@ class _WorkspaceState extends State<_Workspace> {
           );
         }
         final address = snapshot.data;
-        return OutlinedButton(
-          onPressed: _checking || _whatsappBusy
+        final action = OutlinedButton(
+          onPressed: _checking || _whatsappBusy || _deletingAuthorizationBackup
               ? null
               : address == null
               ? () => _configureWhatsApp(pairing)
@@ -2824,6 +2880,26 @@ class _WorkspaceState extends State<_Workspace> {
             address == null ? 'Configurar WhatsApp' : 'Desvincular WhatsApp',
             textAlign: TextAlign.center,
           ),
+        );
+        return FutureBuilder<({bool arca, bool whatsapp})>(
+          future: _loadAuthorizationBackups(),
+          builder: (context, backup) {
+            if (backup.connectionState != ConnectionState.done || backup.data?.whatsapp != true) return action;
+            return Row(
+              children: [
+                Expanded(child: action),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _deletingAuthorizationBackup || _changingWhatsApp || _whatsappBusy
+                        ? null
+                        : () => _deleteAuthorizationBackup(arca: false),
+                    child: const UiText('Eliminar copia de Drive', textAlign: TextAlign.center),
+                  ),
+                ),
+              ],
+            );
+          },
         );
       },
     );
@@ -2838,7 +2914,10 @@ class _WorkspaceState extends State<_Workspace> {
       ),
     );
     if (mounted && linked == true) {
-      setState(() => _whatsappAddress = null);
+      setState(() {
+        _whatsappAddress = null;
+        _authorizationBackups = null;
+      });
       _notice('Se guardó la vinculación de WhatsApp en este dispositivo.');
     }
   }
@@ -2917,6 +2996,7 @@ class _WorkspaceState extends State<_Workspace> {
         setState(() {
           _changingWhatsApp = false;
           _whatsappAddress = null;
+          _authorizationBackups = null;
         });
       }
     }
@@ -3737,13 +3817,15 @@ class _WorkspaceState extends State<_Workspace> {
         demo: widget.demoMode,
         existingCuit: _verifiedArca?.cuit,
         fixedCuit: _profiles?.activeProfile,
-        configure: (cuit, password) async {
+        offerDriveBackup: true,
+        configure: (cuit, password, backupToDrive) async {
           attempted = true;
           _diagnostics.record('ARCA: solicitando certificado.');
           try {
             final folder = await workspace.configureArcaCertificate(
               cuit,
               password,
+              backupToDrive: backupToDrive,
               confirmIssuerDetails: _confirmIssuerDetails,
               selectPointOfSale: (addresses, activities) async {
                 final selection = await _selectPointOfSaleDetails(
@@ -3771,6 +3853,7 @@ class _WorkspaceState extends State<_Workspace> {
       ),
     );
     if (folder != null) {
+      setState(() => _authorizationBackups = null);
       _notice(
         pointSkipped
             ? 'Certificado guardado. El punto ARCAde quedó pendiente.'
@@ -3796,7 +3879,7 @@ class _WorkspaceState extends State<_Workspace> {
             existingCuit: cuit,
             title: 'Consultar datos del emisor',
             description: 'Ingresá tu clave fiscal para consultar los datos del emisor en ARCA.',
-            configure: (_, password) async {
+            configure: (_, password, _) async {
               await signIn(password);
               return true;
             },
@@ -4652,6 +4735,10 @@ class _WorkspaceState extends State<_Workspace> {
             ? _editIssuerDetails
             : null,
         onCertificateRevocation: _showCertificateRevocation,
+        authorizationBackups: _loadAuthorizationBackups(),
+        onDeleteArcaBackup: _deletingAuthorizationBackup
+            ? null
+            : () => _deleteAuthorizationBackup(arca: true),
       ),
     };
   }
@@ -6047,6 +6134,8 @@ class _Settings extends StatelessWidget {
     required this.onConfigureArca,
     required this.onEditIssuerDetails,
     required this.onCertificateRevocation,
+    required this.authorizationBackups,
+    required this.onDeleteArcaBackup,
   });
 
   final Widget? syncPanel;
@@ -6082,6 +6171,8 @@ class _Settings extends StatelessWidget {
   final VoidCallback onConfigureArca;
   final VoidCallback? onEditIssuerDetails;
   final VoidCallback onCertificateRevocation;
+  final Future<({bool arca, bool whatsapp})>? authorizationBackups;
+  final VoidCallback? onDeleteArcaBackup;
 
   Widget _panel(
     BuildContext context,
@@ -6306,6 +6397,17 @@ class _Settings extends StatelessWidget {
                   'Certificado de ARCA',
                   textAlign: TextAlign.center,
                 );
+                final deleteBackup = FutureBuilder<({bool arca, bool whatsapp})>(
+                  future: authorizationBackups,
+                  builder: (context, backup) =>
+                      backup.connectionState == ConnectionState.done &&
+                          backup.data?.arca == true
+                      ? TextButton(
+                          onPressed: onDeleteArcaBackup,
+                          child: const UiText('Eliminar copia de Drive'),
+                        )
+                      : const SizedBox.shrink(),
+                );
                 if (checking ||
                     snapshot.connectionState == ConnectionState.waiting) {
                   return ListTile(
@@ -6354,6 +6456,7 @@ class _Settings extends StatelessWidget {
                           alignment: WrapAlignment.center,
                           spacing: 8,
                           children: [
+                            deleteBackup,
                             TextButton(
                               onPressed: onCertificateRevocation,
                               child: const UiText(
@@ -6390,15 +6493,16 @@ class _Settings extends StatelessWidget {
                     ),
                   );
                 }
-                return ListTile(
-                  key: arcaKey,
-                  title: title,
-                  subtitle: const UiText(
-                    'Configurar ARCA',
-                    textAlign: TextAlign.center,
-                  ),
-
-                  onTap: onConfigureArca,
+                return Column(
+                  children: [
+                    ListTile(
+                      key: arcaKey,
+                      title: title,
+                      subtitle: const UiText('Configurar ARCA', textAlign: TextAlign.center),
+                      onTap: onConfigureArca,
+                    ),
+                    deleteBackup,
+                  ],
                 );
               },
             ),

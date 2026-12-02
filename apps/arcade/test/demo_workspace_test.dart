@@ -222,13 +222,24 @@ void main() {
       expect(app.profiles, containsAll([cuit, another]));
       expect(await app.clients(), isEmpty);
       expect(await app.checkArcaCertificate(), isNull);
-      await app.configureArcaCertificate(
+      await app.finishBackgroundWork();
+      final backupsBefore = messages.where((message) =>
+          message == 'Drive: respaldo del certificado confirmado.').length;
+      final localAuthorization = await app.configureArcaCertificate(
         another,
         'demo',
+        backupToDrive: false,
         selectPointOfSale: (addresses, activities) async =>
             (address: addresses.single.id, activity: activities.single.id),
       );
+      expect(localAuthorization.scheme, 'arcade-local');
       expect((await app.checkArcaCertificate())?.cuit, another);
+      await app.finishBackgroundWork();
+      expect(
+        messages.where((message) =>
+            message == 'Drive: respaldo del certificado confirmado.').length,
+        backupsBefore,
+      );
       expect(await app.arcadeBillingPoint(), 2);
       expect(await app.invoicesRequireVat(), true);
       expect(
