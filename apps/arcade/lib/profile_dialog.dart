@@ -37,6 +37,7 @@ class _ProfileDialogState extends State<ProfileDialog> {
   final _replacement = TextEditingController();
   String? _error;
   bool _busy = false;
+  bool _assignPassword = false;
 
   @override
   void dispose() {
@@ -60,6 +61,10 @@ class _ProfileDialogState extends State<ProfileDialog> {
       );
       return;
     }
+    if (_creating && _assignPassword && _password.text.isEmpty) {
+      setState(() => _error = 'Ingresá una contraseña.');
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -74,7 +79,10 @@ class _ProfileDialogState extends State<ProfileDialog> {
           : widget.delete
           ? await widget.workspace.deleteProfile(cuit, _password.text)
           : _creating
-          ? await widget.workspace.createProfile(cuit, _password.text)
+          ? await widget.workspace.createProfile(
+              cuit,
+              _assignPassword ? _password.text : '',
+            )
           : await widget.workspace.switchProfile(cuit, _password.text);
       if (mounted) Navigator.pop(context, state);
     } on WorkspaceFailure catch (error) {
@@ -132,7 +140,20 @@ class _ProfileDialogState extends State<ProfileDialog> {
                       )
                     : const SizedBox.shrink(),
               ),
-            if (widget.requirePassword)
+            if (_creating)
+              SwitchListTile(
+                title: const UiText('Asignar una contraseña'),
+                contentPadding: EdgeInsets.zero,
+                value: _assignPassword,
+                onChanged: _busy
+                    ? null
+                    : (value) => setState(() {
+                        _assignPassword = value;
+                        _error = null;
+                        if (!value) _password.clear();
+                      }),
+              ),
+            if (_creating ? _assignPassword : widget.requirePassword)
               TextField(
                 controller: _password,
                 enabled: !_busy,

@@ -550,6 +550,8 @@ const _translations = <String, Map<String, String>>{
     "Abrir perfil": "Open profile",
     "Crear perfil": "Create profile",
     "Contraseña del perfil": "Profile password",
+    "Asignar una contraseña": "Set a password",
+    "Ingresá una contraseña.": "Enter a password.",
     "Contraseña actual": "Current password",
     "Nueva contraseña": "New password",
     "Guardar contraseña": "Save password",

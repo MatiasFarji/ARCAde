@@ -1506,6 +1506,34 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(createButton, hasProfiles ? findsNothing : findsOneWidget);
+      if (hasProfiles) return;
+
+      final toggle = find.widgetWithText(
+        SwitchListTile,
+        'Asignar una contraseña',
+      );
+      final password = find.widgetWithText(TextField, 'Contraseña del perfil');
+      expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+      expect(password, findsNothing);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'CUIT/CUIL'),
+        '20100000017',
+      );
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      await tester.tap(createButton);
+      await tester.pumpAndSettle();
+      expect(find.text('Ingresá una contraseña.'), findsOneWidget);
+      await tester.enterText(password, 'clave');
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(password, findsNothing);
+
+      await tester.tap(createButton);
+      await tester.pumpAndSettle();
+      expect(workspace.passwords['20100000017'], isEmpty);
+      expect(createButton, findsNothing);
     });
   }
 
@@ -3106,8 +3134,11 @@ final class _TestProfileWorkspace extends _TestWorkspace
   }
 
   @override
-  Future<WorkspaceConnection> createProfile(String cuit, String password) =>
-      throw UnimplementedError();
+  Future<WorkspaceConnection> createProfile(String cuit, String password) {
+    profiles.add(cuit);
+    passwords[cuit] = password;
+    return switchProfile(cuit, password);
+  }
 }
 
 final class _PairingWorkspace extends _TestWorkspace
