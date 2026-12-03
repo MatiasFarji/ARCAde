@@ -1235,13 +1235,14 @@ class _WorkspaceState extends State<_Workspace> {
 
   Future<void> _checkGoogle([
     Future<WorkspaceConnection> Function()? action,
-    String? linkedNotice,
+    Future<void> Function()? onLinked,
   ]) async {
     final workspace = widget.workspace;
     if (workspace == null || _checking || _switchingMode) return;
     final allowCertificateDownload = _diagnostics.enabled;
     setState(() => _checking = true);
     _diagnostics.record('Google Drive: verificando conexión.');
+    var linked = false;
     try {
       final status = await (action ?? workspace.restore)();
       if (!mounted) return;
@@ -1310,9 +1311,7 @@ class _WorkspaceState extends State<_Workspace> {
       } else {
         _syncTimer?.cancel();
       }
-      if (linkedNotice != null && status.status == ConnectionStatus.linked) {
-        _notice(linkedNotice);
-      }
+      linked = status.status == ConnectionStatus.linked;
     } on WorkspaceFailure catch (failure) {
       _diagnostics.record('Google Drive: error en la operación.');
       if (mounted) _notice(failure.message);
@@ -1323,7 +1322,19 @@ class _WorkspaceState extends State<_Workspace> {
         await _openStartupProfile();
       }
     }
+    if (mounted && linked) await onLinked?.call();
   }
+
+  Future<void> _linkGoogle() =>
+      _checkGoogle(widget.workspace?.connect, () async {
+        _notice(
+          'Cuenta vinculada. Si la pestaña de Google sigue abierta, ya podés cerrarla.',
+        );
+        if (_profiles case final profiles?
+            when profiles.activeProfile == null && profiles.profiles.isEmpty) {
+          await _chooseProfile('new');
+        }
+      });
 
   BillingStatisticsWorkspace? get _statisticsWorkspace {
     final workspace = widget.workspace;
@@ -4688,10 +4699,7 @@ class _WorkspaceState extends State<_Workspace> {
         },
         checking: _checking,
         configured: widget.workspace?.isConfigured ?? false,
-        onLink: () => _checkGoogle(
-          widget.workspace?.connect,
-          'Cuenta vinculada. Si la pestaña de Google sigue abierta, ya podés cerrarla.',
-        ),
+        onLink: _linkGoogle,
         onDisconnect: _gmailBusy || _whatsappBusy || _changingWhatsApp
             ? null
             : () => _checkGoogle(widget.workspace?.disconnect),

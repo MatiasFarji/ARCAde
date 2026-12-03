@@ -1482,6 +1482,33 @@ void main() {
     variant: const TargetPlatformVariant({TargetPlatform.android}),
   );
 
+  for (final hasProfiles in [false, true]) {
+    final profiles = hasProfiles ? 'con perfiles' : 'sin perfiles';
+    testWidgets('al vincular Drive $profiles', (
+      tester,
+    ) async {
+      final workspace = _TestProfileWorkspace(
+        initialStatus: ConnectionStatus.unlinked,
+      );
+      if (!hasProfiles) workspace.profiles.clear();
+      await tester.pumpWidget(
+        ArcadeApp(
+          repository: workspace,
+          workspace: workspace,
+          padron: const DemoPadronService(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final createButton = find.widgetWithText(FilledButton, 'Crear perfil');
+      expect(createButton, findsNothing);
+
+      await tester.tap(find.text('Vincular cuenta de Google'));
+      await tester.pumpAndSettle();
+
+      expect(createButton, hasProfiles ? findsNothing : findsOneWidget);
+    });
+  }
+
   testWidgets('bloquea las altas hasta que se vincula el espacio de Google', (
     tester,
   ) async {
@@ -3029,7 +3056,7 @@ final class _TestStartupProfileWorkspace extends _TestProfileWorkspace
 
 final class _TestProfileWorkspace extends _TestWorkspace
     implements WorkspaceProfiles {
-  _TestProfileWorkspace() : super(initialStatus: ConnectionStatus.linked);
+  _TestProfileWorkspace({super.initialStatus = ConnectionStatus.linked});
   @override
   String? activeProfile;
   @override
