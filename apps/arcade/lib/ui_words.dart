@@ -624,8 +624,6 @@ const _translations = <String, Map<String, String>>{
     "No hay productos para mostrar.": "No products to show.",
     "Opciones del producto": "Product options",
     "Descripción": "Description",
-    'Abrí el selector de Perfiles arriba a la izquierda.':
-        'Open the profile selector in the upper left.',
     "SKU (opcional)": "SKU (optional)",
     "Guardar producto": "Save product",
     "Nuevo borrador": "New draft",
@@ -655,7 +653,6 @@ const _translations = <String, Map<String, String>>{
     "Exportar respaldo ZIP": "Export ZIP backup",
     "Importar respaldo ZIP": "Import ZIP backup",
     "Desvincular de este dispositivo": "Disconnect this device",
-    "Elegí o creá un perfil": "Choose or create a profile",
     "Certificado de ARCA": "ARCA certificate",
     "Verificando el certificado…": "Checking the certificate…",
     "Configurar ARCA": "Set up ARCA",

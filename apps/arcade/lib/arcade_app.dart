@@ -4167,6 +4167,9 @@ class _WorkspaceState extends State<_Workspace> {
               valueListenable: _catalogConflicts,
               builder: (context, conflicts, _) {
                 final section = Column(
+                  mainAxisAlignment: isSettings && _profileRequired
+                      ? MainAxisAlignment.center
+                      : MainAxisAlignment.start,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (conflicts.isNotEmpty && _canEdit)
@@ -4182,7 +4185,6 @@ class _WorkspaceState extends State<_Workspace> {
                     _buildSection(),
                   ],
                 );
-                if (isSettings) return section;
                 return Card(
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
@@ -4191,16 +4193,18 @@ class _WorkspaceState extends State<_Workspace> {
                         double.infinity,
                       ),
                     ),
-                    child: Padding(
-                      padding: EdgeInsets.all(width >= 720 ? 24 : 14),
-                      child: Align(
-                        alignment: Alignment.topCenter,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 1100),
-                          child: section,
-                        ),
-                      ),
-                    ),
+                    child: isSettings
+                        ? section
+                        : Padding(
+                            padding: EdgeInsets.all(width >= 720 ? 24 : 14),
+                            child: Align(
+                              alignment: Alignment.topCenter,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 1100),
+                                child: section,
+                              ),
+                            ),
+                          ),
                   ),
                 );
               },
@@ -6387,21 +6391,6 @@ class _Settings extends StatelessWidget {
                   ),
               ],
             ),
-          ),
-        if (profileRequired && connection.status == ConnectionStatus.linked)
-          _panel(
-            context,
-            const ListTile(
-              title: UiText(
-                'Elegí o creá un perfil',
-                textAlign: TextAlign.center,
-              ),
-              subtitle: UiText(
-                'Abrí el selector de Perfiles arriba a la izquierda.',
-                textAlign: TextAlign.center,
-              ),
-            ),
-            padding: 0,
           ),
         if (!demo && !profileRequired && connection.allowsEdits) ...[
           _panel(

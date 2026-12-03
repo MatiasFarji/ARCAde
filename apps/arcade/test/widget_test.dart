@@ -1322,7 +1322,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     final selector = find.byTooltip('Cambiar perfil de ARCA');
-    expect(find.text('Elegí o creá un perfil'), findsOneWidget);
+    expect(find.text('Google Drive'), findsOneWidget);
     expect(find.text('Exportar respaldo ZIP'), findsNothing);
     expect(workspace.certificateChecks, 0);
     await tester.tap(selector);
@@ -1551,7 +1551,30 @@ void main() {
     expect(createButton, findsOneWidget);
     await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();
-    expect(find.text('Elegí o creá un perfil'), findsOneWidget);
+    final drive = find.text('Google Drive');
+    expect(drive, findsOneWidget);
+    expect(find.text('Elegí o creá un perfil'), findsNothing);
+    final settingsCards = find.ancestor(of: drive, matching: find.byType(Card));
+    final settingsCard = settingsCards.last;
+    final settingsScroll = find.ancestor(
+      of: settingsCard,
+      matching: find.byType(SingleChildScrollView),
+    );
+    expect(
+      tester.getBottomLeft(settingsCard).dy,
+      closeTo(tester.getBottomLeft(settingsScroll).dy - 5, 0.1),
+    );
+    final dataRemovalCard = find
+        .ancestor(
+          of: find.text('Cómo eliminar mis datos'),
+          matching: find.byType(Card),
+        )
+        .first;
+    final settingsContentCenter =
+        (tester.getTopLeft(settingsCards.first).dy +
+            tester.getBottomLeft(dataRemovalCard).dy) /
+        2;
+    expect(settingsContentCenter, closeTo(tester.getCenter(settingsCard).dy, 1));
     expect(createButton, findsNothing);
     expect(gmail, findsNothing);
     expect(whatsApp, findsNothing);
@@ -1568,6 +1591,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Configuración').last);
     await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(settingsCards.first).dy,
+      tester.getTopLeft(settingsCard).dy,
+    );
     expect(gmail, findsOneWidget);
     expect(whatsApp, findsOneWidget);
   });
