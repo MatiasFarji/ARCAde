@@ -758,18 +758,24 @@ class _WorkspaceState extends State<_Workspace> {
   }
 
   Future<void> _openStartupProfile() async {
-    final preferences = _startupPreferences;
     final profiles = _profiles;
-    if (preferences == null ||
-        profiles == null ||
+    if (profiles == null ||
         profiles.activeProfile != null ||
         _offeredStartupProfile ||
         _switchingMode ||
         _choosingProfile ||
-        _connection.status != ConnectionStatus.linked ||
-        profiles.profiles.isEmpty) {
+        _connection.status != ConnectionStatus.linked) {
       return;
     }
+    if (profiles.profiles.isEmpty) {
+      if (_restoringAtStartup) {
+        _offeredStartupProfile = true;
+        await _chooseProfile('new');
+      }
+      return;
+    }
+    final preferences = _startupPreferences;
+    if (preferences == null) return;
     _offeredStartupProfile = true;
     try {
       final preferred = await preferences.loadDefaultProfile();
@@ -4652,7 +4658,8 @@ class _WorkspaceState extends State<_Workspace> {
               ),
         connection: _connection,
         gmailPanel:
-            _gmailWorkspace != null &&
+            !_profileRequired &&
+                _gmailWorkspace != null &&
                 (_gmailLinked || _connection.status == ConnectionStatus.linked)
             ? OutlinedButton(
                 onPressed: _gmailBusy || _checking
@@ -4664,7 +4671,9 @@ class _WorkspaceState extends State<_Workspace> {
                 ),
               )
             : null,
-        whatsappPanel: widget.demoMode && _connection.allowsEdits
+        whatsappPanel: _profileRequired
+            ? null
+            : widget.demoMode && _connection.allowsEdits
             ? OutlinedButton(
                 onPressed: () async {
                   if (_demoWhatsApp) {

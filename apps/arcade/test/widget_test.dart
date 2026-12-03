@@ -1537,6 +1537,41 @@ void main() {
     });
   }
 
+  testWidgets('al reiniciar con Drive vacío vuelve a ofrecer el primer perfil', (
+    tester,
+  ) async {
+    final workspace = _TestProfileMessagingWorkspace()..profiles.clear();
+    Widget app() => ArcadeApp(repository: workspace, workspace: workspace);
+    final createButton = find.widgetWithText(FilledButton, 'Crear perfil');
+    final gmail = find.text('Configurar Gmail');
+    final whatsApp = find.text('Configurar WhatsApp');
+
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    expect(createButton, findsOneWidget);
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Elegí o creá un perfil'), findsOneWidget);
+    expect(createButton, findsNothing);
+    expect(gmail, findsNothing);
+    expect(whatsApp, findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    expect(createButton, findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'CUIT/CUIL'),
+      '20100000017',
+    );
+    await tester.tap(createButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Configuración').last);
+    await tester.pumpAndSettle();
+    expect(gmail, findsOneWidget);
+    expect(whatsApp, findsOneWidget);
+  });
+
   testWidgets('bloquea las altas hasta que se vincula el espacio de Google', (
     tester,
   ) async {
@@ -3141,13 +3176,19 @@ final class _TestProfileWorkspace extends _TestWorkspace
   }
 }
 
+final class _TestProfileMessagingWorkspace extends _TestProfileWorkspace
+    with _TestGmailState, _TestWhatsAppPairing {}
+
 final class _PairingWorkspace extends _TestWorkspace
-    implements WhatsAppPairingWorkspace {
+    with _TestWhatsAppPairing {
   _PairingWorkspace()
     : super(
         initialStatus: ConnectionStatus.linked,
         certificate: (cuit: '20000000000', expiresAt: DateTime.utc(2030)),
       );
+}
+
+mixin _TestWhatsAppPairing implements WhatsAppPairingWorkspace {
   String? address;
 
   @override
