@@ -1,6 +1,14 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart'
-    show GestureBinding, PointerDeviceKind, PointerScrollEvent;
+    show
+        DeviceGestureSettings,
+        GestureBinding,
+        GestureDisposition,
+        PointerDeviceKind,
+        PointerDownEvent,
+        PointerEvent,
+        PointerScrollEvent,
+        ScaleGestureRecognizer;
 import 'package:material_ui/material_ui.dart';
 import 'package:xml/xml.dart';
 
@@ -38,10 +46,7 @@ class _WhatsAppGuideImageState extends State<WhatsAppGuideImage> {
 
   @override
   Widget build(BuildContext context) {
-    final touch = switch (Theme.of(context).platform) {
-      TargetPlatform.android || TargetPlatform.iOS => true,
-      _ => false,
-    };
+    final platform = Theme.of(context).platform;
     return SizedBox(
       width: 255,
       height: 300,
@@ -56,11 +61,99 @@ class _WhatsAppGuideImageState extends State<WhatsAppGuideImage> {
             fit: BoxFit.contain,
             child: CustomPaint(size: artwork.size, painter: artwork),
           );
-          if (touch) return InteractiveViewer(maxScale: 4, child: picture);
-          return _DesktopGuideZoom(child: picture);
+          return switch (platform) {
+            TargetPlatform.android => _AndroidGuideZoom(child: picture),
+            TargetPlatform.iOS => InteractiveViewer(
+              maxScale: 4,
+              child: picture,
+            ),
+            _ => _DesktopGuideZoom(child: picture),
+          };
         },
       ),
     );
+  }
+}
+
+class _AndroidGuideZoom extends StatefulWidget {
+  const _AndroidGuideZoom({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_AndroidGuideZoom> createState() => _AndroidGuideZoomState();
+}
+
+class _AndroidGuideZoomState extends State<_AndroidGuideZoom> {
+  double _scale = 1;
+  Offset _offset = Offset.zero;
+  double _startScale = 1;
+  Offset _anchor = Offset.zero;
+
+  void _start(ScaleStartDetails details) {
+    _startScale = _scale;
+    _anchor = (details.localFocalPoint - _offset) / _scale;
+  }
+
+  void _update(ScaleUpdateDetails details, Size viewport) {
+    final scale = (_startScale * details.scale).clamp(1.0, 4.0);
+    final offset = details.localFocalPoint - _anchor * scale;
+    final boundedOffset = Offset(
+      offset.dx.clamp(viewport.width * (1 - scale), 0.0),
+      offset.dy.clamp(viewport.height * (1 - scale), 0.0),
+    );
+    if (scale == _scale && boundedOffset == _offset) return;
+    setState(() {
+      _scale = scale;
+      _offset = boundedOffset;
+    });
+  }
+
+  void _reset() => setState(() {
+    _scale = 1;
+    _offset = Offset.zero;
+  });
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => GestureDetector(
+      onTap: _scale > 1 ? _reset : null,
+      child: RawGestureDetector(
+        behavior: HitTestBehavior.opaque,
+        gestures: {
+          _GuidePinchRecognizer:
+              GestureRecognizerFactoryWithHandlers<_GuidePinchRecognizer>(
+                _GuidePinchRecognizer.new,
+                (recognizer) => recognizer
+                  ..gestureSettings = _scale > 1
+                      ? const DeviceGestureSettings(touchSlop: 4)
+                      : MediaQuery.gestureSettingsOf(context)
+                  ..onStart = _start
+                  ..onUpdate = (details) =>
+                      _update(details, constraints.biggest),
+              ),
+        },
+        child: ClipRect(
+          child: Transform(
+            transform: Matrix4.diagonal3Values(_scale, _scale, 1)
+              ..setTranslationRaw(_offset.dx, _offset.dy, 0),
+            child: widget.child,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _GuidePinchRecognizer extends ScaleGestureRecognizer {
+  @override
+  void handleEvent(PointerEvent event) {
+    super.handleEvent(event);
+    // Claim a pinch as soon as both fingers land, before the enclosing guide
+    // can mistake their first movement for a one-finger scroll.
+    if (event is PointerDownEvent && pointerCount == 2) {
+      resolve(GestureDisposition.accepted);
+    }
   }
 }
 
