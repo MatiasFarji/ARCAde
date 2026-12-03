@@ -12,6 +12,7 @@ import 'package:arcade/billing_period_fields.dart';
 import 'package:arcade/main.dart';
 import 'package:arcade/client_details_dialog.dart';
 import 'package:arcade/client_lookup.dart';
+import 'package:arcade/demo/demo_examples.dart';
 import 'package:arcade/catalog_conflict_dialog.dart';
 import 'package:arcade/storage/catalog_sync.dart';
 import 'package:arcade/invoice_index.dart';
@@ -491,6 +492,46 @@ void main() {
     await tester.tap(consumer.last);
     await tester.pumpAndSettle();
     expect(consumer, findsOneWidget);
+  });
+
+  testWidgets('el botón junto al cliente abre la búsqueda unificada', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: DraftEditor(
+          clients: [
+            Client(id: 'alex', name: 'Alex Ejemplo', taxId: '20100000017'),
+          ],
+          demo: false,
+          padron: DemoPadronService(),
+        ),
+      ),
+    );
+    final field = find.widgetWithText(TextFormField, 'Cliente');
+    final add = find.byTooltip('New customer');
+    expect(tester.getRect(add).left, greaterThan(tester.getRect(field).right));
+    expect(find.text('Buscar cliente por DNI o CUIT/CUIL'), findsNothing);
+    expect(
+      find.text('Buscar cliente por Nombre / Razón social (Beta)'),
+      findsNothing,
+    );
+
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'DNI, CUIT, CUIL o nombre y apellido'),
+      '10000001',
+    );
+    await tester.tap(find.widgetWithText(TextButton, 'Buscar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Usar cliente'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Alex Ejemplo'), findsOneWidget);
   });
 
   testWidgets('agrega y quita filas de consumidor final en un lote', (
@@ -1212,7 +1253,12 @@ void main() {
     (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
-          home: Scaffold(body: ClientLookup(padron: DemoPadronService())),
+          home: Scaffold(
+            body: ClientLookup(
+              padron: DemoPadronService(),
+              offerNameLookup: false,
+            ),
+          ),
         ),
       );
       final search = find.text('Buscar en padrón');
@@ -1239,6 +1285,55 @@ void main() {
       expect(tester.widget<FilledButton>(useClient).onPressed, isNotNull);
     },
   );
+
+  testWidgets('la búsqueda unificada acepta DNI o nombre sin mezclarlos', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: ClientLookup(
+            padron: DemoPadronService(),
+            nameProviders: [DemoClientNameProvider()],
+          ),
+        ),
+      ),
+    );
+    final input = find.byType(TextField);
+    final search = find.widgetWithText(TextButton, 'Buscar');
+    final controller = tester.widget<TextField>(input).controller!;
+
+    await tester.enterText(input, '10000001');
+    await tester.enterText(input, '10000001a');
+    expect(controller.text, '10000001');
+    await tester.tap(search);
+    await tester.pumpAndSettle();
+    final numericResult = find.text('Alex Ejemplo');
+    expect(tester.widget<Text>(numericResult).textAlign, TextAlign.center);
+    final numericRow = tester.widget<Material>(
+      find.ancestor(of: numericResult, matching: find.byType(Material)).first,
+    );
+
+    await tester.enterText(input, 'Mercado Libre');
+    await tester.enterText(input, 'Mercado Libre1');
+    expect(controller.text, 'Mercado Libre');
+    await tester.tap(search);
+    await tester.pumpAndSettle();
+    final results = find.byType(AlertDialog).last;
+    final nameResult = find.descendant(
+      of: results,
+      matching: find.text('Mercado Libre (demo)'),
+    );
+    final nameRow = tester.widget<Material>(
+      find.ancestor(of: nameResult, matching: find.byType(Material)).first,
+    );
+    expect(numericRow.color, nameRow.color);
+    expect(numericRow.borderRadius, nameRow.borderRadius);
+    expect(
+      find.descendant(of: results, matching: find.byType(TextField)),
+      findsNothing,
+    );
+  });
 
   testWidgets('restaura el perfil predeterminado y respeta su contraseña', (
     tester,
@@ -1667,7 +1762,7 @@ void main() {
       ),
       '10000001',
     );
-    await tester.tap(find.text('Buscar en padrón'));
+    await tester.tap(find.widgetWithText(TextButton, 'Buscar'));
     await tester.pumpAndSettle();
     expect(find.text('Alex Ejemplo'), findsOneWidget);
     await tester.tap(find.text('Usar cliente'));

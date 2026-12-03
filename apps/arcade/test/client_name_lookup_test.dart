@@ -49,6 +49,40 @@ void main() {
             matching: find.byType(Scrollable),
           )
           .first;
+      Future<Color> rowColor(int index) async {
+        final row = find.widgetWithText(ListTile, 'Cliente $index');
+        await tester.scrollUntilVisible(row, 80, scrollable: scroll);
+        final material = tester.widget<Material>(
+          find.ancestor(of: row, matching: find.byType(Material)).first,
+        );
+        expect(material.borderRadius, isNot(BorderRadius.zero));
+        expect(material.borderRadius, isNotNull);
+        return material.color!;
+      }
+
+      final dialogBackground = tester
+          .widget<Material>(
+            find
+                .ancestor(
+                  of: find.byType(ListView),
+                  matching: find.byType(Material),
+                )
+                .first,
+          )
+          .color!;
+      final oddRowColor = await rowColor(1);
+      final evenRowColor = await rowColor(2);
+      expect(oddRowColor, isNot(evenRowColor));
+      expect(await rowColor(3), oddRowColor);
+      expect(
+        oddRowColor.computeLuminance(),
+        lessThan(dialogBackground.computeLuminance()),
+      );
+      expect(
+        evenRowColor.computeLuminance(),
+        lessThan(dialogBackground.computeLuminance()),
+      );
+
       await tester.scrollUntilVisible(
         find.text('Cliente 11'),
         120,

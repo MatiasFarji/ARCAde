@@ -15,7 +15,6 @@ import 'billing_statistics.dart';
 import 'client_lookup.dart';
 import 'client_search/dateas_provider.dart';
 import 'demo/demo_examples.dart';
-import 'client_name_lookup.dart';
 import 'client_details_dialog.dart';
 
 class DraftEditor extends StatefulWidget {
@@ -246,21 +245,16 @@ class _DraftEditorState extends State<DraftEditor> {
     return total;
   }
 
-  Future<void> _lookup(PadronService padron, {bool byName = false}) async {
+  Future<void> _lookup(PadronService padron) async {
     final found = await showDialog<Client>(
       context: context,
-      builder: (_) => byName
-          ? ClientNameLookup(
-              padron: padron,
-              providers: widget.demo
-                  ? const [DemoClientNameProvider()]
-                  : const [DateasProvider()],
-            )
-          : ClientLookup(
-              padron: padron,
-              trace: widget.trace,
-              offerNameLookup: false,
-            ),
+      builder: (_) => ClientLookup(
+        padron: padron,
+        trace: widget.trace,
+        nameProviders: widget.demo
+            ? const [DemoClientNameProvider()]
+            : const [DateasProvider()],
+      ),
     );
     if (!mounted || found == null) return;
     final existing = _clients
@@ -350,7 +344,8 @@ class _DraftEditorState extends State<DraftEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
+    final theme = Theme.of(context);
+    final text = theme.textTheme;
     final needsClient = widget.guided && _guideNeedsClient;
     final needsProduct = _lines.first.item == null;
     final receiver = _receiver;
@@ -479,79 +474,80 @@ class _DraftEditorState extends State<DraftEditor> {
                                     ),
                                     const SizedBox(height: 16),
                                   ],
-                                  Column(
+                                  Row(
                                     key: _clientTarget,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
                                     children: [
-                                      Autocomplete<Client>(
-                                        key: ValueKey(_clientFieldVersion),
-                                        initialValue: TextEditingValue(
-                                          text: _client == null
-                                              ? ''
-                                              : _clientLabel(_client!),
-                                        ),
-                                        displayStringForOption: _clientLabel,
-                                        optionsBuilder: (value) =>
-                                            _clients.where(
-                                              (client) =>
-                                                  matchesSearch(value.text, [
-                                                    _clientLabel(client),
-                                                    client.taxId,
-                                                  ]) ||
-                                                  matchesTaxId(
-                                                    value.text,
-                                                    client.taxId,
-                                                  ),
-                                            ),
-                                        onSelected: _selectClient,
-                                        fieldViewBuilder:
-                                            (
-                                              context,
-                                              controller,
-                                              focus,
-                                              submit,
-                                            ) => TextFormField(
-                                              controller: controller,
-                                              focusNode: focus,
-                                              decoration: const InputDecoration(
-                                                label: UiText('Cliente'),
-                                                suffixIcon: Icon(Icons.search),
+                                      Expanded(
+                                        child: Autocomplete<Client>(
+                                          key: ValueKey(_clientFieldVersion),
+                                          initialValue: TextEditingValue(
+                                            text: _client == null
+                                                ? ''
+                                                : _clientLabel(_client!),
+                                          ),
+                                          displayStringForOption: _clientLabel,
+                                          optionsBuilder: (value) =>
+                                              _clients.where(
+                                                (client) =>
+                                                    matchesSearch(value.text, [
+                                                      _clientLabel(client),
+                                                      client.taxId,
+                                                    ]) ||
+                                                    matchesTaxId(
+                                                      value.text,
+                                                      client.taxId,
+                                                    ),
                                               ),
-                                              onChanged: (_) {
-                                                if (_client != null)
-                                                  _selectClient(null);
-                                              },
-                                              onFieldSubmitted: (_) => submit(),
-                                              validator: (_) => _client == null
-                                                  ? uiWords(
-                                                      context,
-                                                      'Elegí un cliente.',
-                                                    )
-                                                  : null,
-                                            ),
+                                          onSelected: _selectClient,
+                                          fieldViewBuilder:
+                                              (
+                                                context,
+                                                controller,
+                                                focus,
+                                                submit,
+                                              ) => TextFormField(
+                                                controller: controller,
+                                                focusNode: focus,
+                                                decoration:
+                                                    const InputDecoration(
+                                                      label: UiText('Cliente'),
+                                                      suffixIcon: Icon(
+                                                        Icons.search,
+                                                      ),
+                                                    ),
+                                                onChanged: (_) {
+                                                  if (_client != null)
+                                                    _selectClient(null);
+                                                },
+                                                onFieldSubmitted: (_) =>
+                                                    submit(),
+                                                validator: (_) =>
+                                                    _client == null
+                                                    ? uiWords(
+                                                        context,
+                                                        'Elegí un cliente.',
+                                                      )
+                                                    : null,
+                                              ),
+                                        ),
                                       ),
-                                      if (widget.padron case final padron?)
-                                        Align(
-                                          alignment: Alignment.centerLeft,
-                                          child: TextButton(
-                                            onPressed: () => _lookup(padron),
-                                            child: const UiText(
-                                              'Buscar cliente por DNI o CUIT/CUIL',
-                                            ),
+                                      if (widget.padron case final padron?) ...[
+                                        const SizedBox(width: 8),
+                                        IconButton.filled(
+                                          tooltip: uiWords(
+                                            context,
+                                            'Nuevo cliente',
                                           ),
-                                        ),
-                                      if (widget.padron case final padron?)
-                                        Align(
-                                          alignment: Alignment.centerLeft,
-                                          child: TextButton(
-                                            onPressed: () =>
-                                                _lookup(padron, byName: true),
-                                            child: const UiText(
-                                              clientNameLookupLabel,
-                                            ),
+                                          style: IconButton.styleFrom(
+                                            backgroundColor:
+                                                theme.colorScheme.primary,
+                                            foregroundColor:
+                                                theme.colorScheme.onPrimary,
                                           ),
+                                          onPressed: () => _lookup(padron),
+                                          icon: const Icon(Icons.add),
                                         ),
+                                      ],
                                     ],
                                   ),
                                   if (_client case final client?

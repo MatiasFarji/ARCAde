@@ -754,6 +754,10 @@ const _translations = <String, Map<String, String>>{
     "Padrón simulado. Probá con 10000001 o 10000002.":
         "Demo registry. Try 10000001 or 10000002.",
     "DNI o CUIT/CUIL": "DNI or CUIT/CUIL",
+    "Buscar cliente": "Find customer",
+    "DNI, CUIT, CUIL o nombre y apellido": "DNI, CUIT, CUIL or full name",
+    "Ingresá un DNI, CUIT, CUIL o nombre y apellido.":
+        "Enter a DNI, CUIT, CUIL or full name.",
     "Buscar en padrón": "Search registry",
     "Elegí el CUIT/CUIL del cliente.": "Choose the customer’s CUIT/CUIL.",
     "Usar cliente": "Use customer",

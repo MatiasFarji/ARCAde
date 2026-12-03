@@ -2,6 +2,7 @@ import 'package:arca_client/arca_client.dart';
 import 'package:billing_domain/billing_domain.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'client_lookup_result.dart';
 import 'client_search/dateas_provider.dart';
 import 'client_search/name_search_provider.dart';
 import 'ui_words.dart';
@@ -13,10 +14,12 @@ class ClientNameLookup extends StatefulWidget {
     super.key,
     required this.padron,
     this.providers = const [DateasProvider()],
+    this.initialQuery,
   }) : assert(providers.length > 0);
 
   final PadronService padron;
   final List<ClientNameProvider> providers;
+  final String? initialQuery;
 
   @override
   State<ClientNameLookup> createState() => _ClientNameLookupState();
@@ -24,7 +27,7 @@ class ClientNameLookup extends StatefulWidget {
 
 class _ClientNameLookupState extends State<ClientNameLookup> {
   static const _pageSize = 10;
-  final _name = TextEditingController();
+  late final _name = TextEditingController(text: widget.initialQuery);
   final _scroll = ScrollController();
   final _matches = <ClientNameMatch>[];
   final _seen = <String>{};
@@ -46,6 +49,11 @@ class _ClientNameLookupState extends State<ClientNameLookup> {
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
+    if (widget.initialQuery != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _search();
+      });
+    }
   }
 
   @override
@@ -137,7 +145,8 @@ class _ClientNameLookupState extends State<ClientNameLookup> {
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(match.name),
+        title: Text(match.name, textAlign: TextAlign.center),
+        actionsAlignment: MainAxisAlignment.center,
         scrollable: true,
         content: FutureBuilder<Client?>(
           future: details ??= _findClient(match),
@@ -153,12 +162,15 @@ class _ClientNameLookupState extends State<ClientNameLookup> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(match.taxId),
-                const UiText('Domicilio fiscal'),
+                Text(match.taxId, textAlign: TextAlign.center),
+                const UiText('Domicilio fiscal', textAlign: TextAlign.center),
                 if (address.isEmpty)
-                  const UiText('El padrón no informó un domicilio fiscal.')
+                  const UiText(
+                    'El padrón no informó un domicilio fiscal.',
+                    textAlign: TextAlign.center,
+                  )
                 else
-                  Text(address),
+                  Text(address, textAlign: TextAlign.center),
               ],
             );
           },
@@ -193,23 +205,17 @@ class _ClientNameLookupState extends State<ClientNameLookup> {
     }
   }
 
-  Widget _result(ClientNameMatch match) {
+  Widget _result(ClientNameMatch match, {required bool alternate}) {
     final location = [
       match.locality,
       match.province,
     ].where((part) => part.isNotEmpty).toSet().join(', ');
     final age = match.age;
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
+    return ClientLookupResult(
+      alternate: alternate,
       selected: identical(_selected, match),
-      leading: Icon(
-        identical(_selected, match)
-            ? Icons.radio_button_checked
-            : Icons.radio_button_unchecked,
-      ),
-      title: Text(match.name),
+      name: match.name,
       subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             [
@@ -218,6 +224,7 @@ class _ClientNameLookupState extends State<ClientNameLookup> {
                 '${match.approximateAge ? '≈' : ''}$age ${uiWords(context, 'años')}',
               if (location.isNotEmpty) location,
             ].join(' · '),
+            textAlign: TextAlign.center,
           ),
           TextButton(
             onPressed: _busy ? null : () => _showDetails(match),
@@ -230,59 +237,73 @@ class _ClientNameLookupState extends State<ClientNameLookup> {
   }
 
   Widget _searchFields() => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      DropdownButtonFormField<ClientNameProvider>(
-        initialValue: _provider,
-        isExpanded: true,
-        decoration: const InputDecoration(
-          label: UiText('Proveedor de terceros'),
+      if (widget.initialQuery == null) ...[
+        DropdownButtonFormField<ClientNameProvider>(
+          initialValue: _provider,
+          isExpanded: true,
+          decoration: const InputDecoration(
+            label: UiText('Proveedor de terceros'),
+          ),
+          items: [
+            for (final provider in widget.providers)
+              DropdownMenuItem(value: provider, child: Text(provider.name)),
+          ],
+          onChanged: _busy || widget.providers.length == 1
+              ? null
+              : (provider) => setState(() {
+                  _provider = provider!;
+                  _reset();
+                }),
         ),
-        items: [
-          for (final provider in widget.providers)
-            DropdownMenuItem(value: provider, child: Text(provider.name)),
-        ],
-        onChanged: _busy || widget.providers.length == 1
-            ? null
-            : (provider) => setState(() {
-                _provider = provider!;
-                _reset();
-              }),
-      ),
-      const SizedBox(height: 8),
+        const SizedBox(height: 8),
+      ],
       const UiText(
         'Esta funcionalidad utiliza un proveedor de terceros para la búsqueda.',
         style: TextStyle(fontSize: 12),
+        textAlign: TextAlign.center,
       ),
-      const SizedBox(height: 8),
-      TextField(
-        controller: _name,
-        enabled: !_busy,
-        autofocus: true,
-        textInputAction: TextInputAction.search,
-        decoration: const InputDecoration(
-          label: UiText('Nombre / Razón social'),
+      if (widget.initialQuery == null) ...[
+        const SizedBox(height: 8),
+        TextField(
+          controller: _name,
+          enabled: !_busy,
+          autofocus: true,
+          textAlign: TextAlign.center,
+          textInputAction: TextInputAction.search,
+          decoration: const InputDecoration(
+            label: UiText('Nombre / Razón social'),
+            floatingLabelAlignment: FloatingLabelAlignment.center,
+          ),
+          onChanged: (_) => setState(_reset),
+          onSubmitted: (_) => _search(),
         ),
-        onChanged: (_) => setState(_reset),
-        onSubmitted: (_) => _search(),
-      ),
-      TextButton(
-        onPressed: _busy ? null : _search,
-        child: const UiText('Buscar'),
-      ),
-      if (_visible == 0 && _message != null) UiText(_message!),
+        TextButton(
+          onPressed: _busy ? null : _search,
+          child: const UiText('Buscar'),
+        ),
+      ],
+      if (_visible == 0 && _message != null)
+        UiText(_message!, textAlign: TextAlign.center),
       if (_visible == 0 && _providerFailed)
-        const UiText('No se pudo consultar el proveedor.'),
+        const UiText(
+          'No se pudo consultar el proveedor.',
+          textAlign: TextAlign.center,
+        ),
       if (_loading && _visible == 0) const LinearProgressIndicator(),
     ],
   );
 
   @override
   Widget build(BuildContext context) {
+    final initialQuery = widget.initialQuery;
     final showFooter =
         _visible > 0 && (_loading || _hasMore || _visible < _matches.length);
     return AlertDialog(
-      title: const UiText(clientNameLookupLabel),
+      title: initialQuery == null
+          ? const UiText(clientNameLookupLabel, textAlign: TextAlign.center)
+          : Text(initialQuery, textAlign: TextAlign.center),
+      actionsAlignment: MainAxisAlignment.center,
       content: SizedBox(
         width: 480,
         height: MediaQuery.sizeOf(context).height * .48,
@@ -291,12 +312,17 @@ class _ClientNameLookupState extends State<ClientNameLookup> {
           itemCount: 1 + _visible + (showFooter ? 1 : 0),
           itemBuilder: (context, index) {
             if (index == 0) return _searchFields();
-            if (index <= _visible) return _result(_matches[index - 1]);
+            if (index <= _visible) {
+              return _result(_matches[index - 1], alternate: index.isEven);
+            }
             if (_loading) return const LinearProgressIndicator();
             return Column(
               children: [
                 if (_providerFailed)
-                  const UiText('No se pudo consultar el proveedor.'),
+                  const UiText(
+                    'No se pudo consultar el proveedor.',
+                    textAlign: TextAlign.center,
+                  ),
                 TextButton(
                   onPressed: _busy ? null : _loadMore,
                   child: const UiText('Cargar más resultados'),
@@ -308,7 +334,8 @@ class _ClientNameLookupState extends State<ClientNameLookup> {
       ),
       actions: [
         if (_selecting) const LinearProgressIndicator(),
-        if (_visible > 0 && _message != null) UiText(_message!),
+        if (_visible > 0 && _message != null)
+          UiText(_message!, textAlign: TextAlign.center),
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const UiText('Cancelar'),

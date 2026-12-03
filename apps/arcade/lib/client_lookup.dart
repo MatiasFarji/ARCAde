@@ -1,7 +1,9 @@
 import 'package:arca_client/arca_client.dart';
 import 'package:billing_domain/billing_domain.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'client_lookup_result.dart';
 import 'client_name_lookup.dart';
 import 'client_search/dateas_provider.dart';
 import 'client_search/name_search_provider.dart';
@@ -26,6 +28,20 @@ class ClientLookup extends StatefulWidget {
 }
 
 class _ClientLookupState extends State<ClientLookup> {
+  static final _documentInput = RegExp(r'^[0-9][0-9-]*$');
+  static final _nameInput = RegExp(r"^\p{L}[\p{L}\p{M} .’'-]*$", unicode: true);
+  static final _searchInputFormatter = TextInputFormatter.withFunction((
+    oldValue,
+    newValue,
+  ) {
+    final text = newValue.text.trim();
+    return text.isEmpty ||
+            _documentInput.hasMatch(text) ||
+            _nameInput.hasMatch(text)
+        ? newValue
+        : oldValue;
+  });
+
   final _document = TextEditingController();
   List<Client> _results = const [];
   Client? _selected;
@@ -39,7 +55,20 @@ class _ClientLookupState extends State<ClientLookup> {
   }
 
   Future<void> _search() async {
+    if (_loading) return;
     final input = _document.text.trim();
+    if (widget.offerNameLookup) {
+      if (input.isEmpty) {
+        setState(
+          () => _message = 'Ingresá un DNI, CUIT, CUIL o nombre y apellido.',
+        );
+        return;
+      }
+      if (_nameInput.hasMatch(input)) {
+        await _searchByName(input);
+        return;
+      }
+    }
     final isDni = RegExp(r'^[0-9]{7,8}$').hasMatch(input);
     final isTaxId = RegExp(r'^(?:[0-9]{11}|[0-9]{2}-[0-9]{8}-[0-9])$')
         .hasMatch(input);
@@ -97,12 +126,13 @@ class _ClientLookupState extends State<ClientLookup> {
     }
   }
 
-  Future<void> _searchByName() async {
+  Future<void> _searchByName(String query) async {
     final client = await showDialog<Client>(
       context: context,
       builder: (_) => ClientNameLookup(
         padron: widget.padron,
         providers: widget.nameProviders,
+        initialQuery: query,
       ),
     );
     if (mounted && client != null) Navigator.pop(context, client);
@@ -110,13 +140,19 @@ class _ClientLookupState extends State<ClientLookup> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const UiText('Buscar cliente por DNI o CUIT/CUIL'),
+    title: UiText(
+      widget.offerNameLookup
+          ? 'Buscar cliente'
+          : 'Buscar cliente por DNI o CUIT/CUIL',
+    ),
     scrollable: true,
     content: SizedBox(
       width: 400,
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: widget.offerNameLookup
+            ? CrossAxisAlignment.center
+            : CrossAxisAlignment.start,
         children: [
           if (widget.padron.simulated)
             const Padding(
@@ -127,8 +163,26 @@ class _ClientLookupState extends State<ClientLookup> {
             controller: _document,
             enabled: !_loading,
             autofocus: true,
-            keyboardType: const TextInputType.numberWithOptions(signed: true),
-            decoration: const InputDecoration(label: UiText('DNI o CUIT/CUIL')),
+            textAlign: widget.offerNameLookup
+                ? TextAlign.center
+                : TextAlign.start,
+            keyboardType: widget.offerNameLookup
+                ? TextInputType.text
+                : const TextInputType.numberWithOptions(signed: true),
+            inputFormatters: widget.offerNameLookup
+                ? [_searchInputFormatter]
+                : null,
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              floatingLabelAlignment: widget.offerNameLookup
+                  ? FloatingLabelAlignment.center
+                  : FloatingLabelAlignment.start,
+              label: UiText(
+                widget.offerNameLookup
+                    ? 'DNI, CUIT, CUIL o nombre y apellido'
+                    : 'DNI o CUIT/CUIL',
+              ),
+            ),
             onSubmitted: (_) {
               if (!_loading) _search();
             },
@@ -141,30 +195,25 @@ class _ClientLookupState extends State<ClientLookup> {
           const SizedBox(height: 8),
           TextButton(
             onPressed: _loading ? null : _search,
-            child: const UiText('Buscar en padrón'),
-          ),
-          if (widget.offerNameLookup)
-            TextButton(
-              onPressed: _loading ? null : _searchByName,
-              child: const UiText(clientNameLookupLabel),
+            child: UiText(
+              widget.offerNameLookup ? 'Buscar' : 'Buscar en padrón',
             ),
+          ),
           if (_loading) const LinearProgressIndicator(),
           if (_message case final message?) UiText(message),
           if (_results.length > 1)
-            const UiText('Elegí el CUIT/CUIL del cliente.'),
+            const UiText(
+              'Elegí el CUIT/CUIL del cliente.',
+              textAlign: TextAlign.center,
+            ),
           for (final client in _results)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(client.name),
+            ClientLookupResult(
+              name: client.name,
               subtitle: Text(
                 [client.taxId, client.address].nonNulls.join(' · '),
+                textAlign: TextAlign.center,
               ),
               selected: _selected == client,
-              leading: Icon(
-                _selected == client
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_unchecked,
-              ),
               onTap: () => setState(() => _selected = client),
             ),
         ],
