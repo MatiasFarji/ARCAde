@@ -263,6 +263,7 @@ Future<void> compile(
         for (final executable in [
           'Contents/MacOS/ARCAde',
           'Contents/Helpers/Desinstalar ARCAde.app/Contents/MacOS/uninstall',
+          'Contents/Helpers/Actualizar ARCAde.app/Contents/MacOS/update',
         ]) {
           final slices = await Process.run('lipo', [
             '-archs',

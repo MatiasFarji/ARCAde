@@ -32,6 +32,23 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, "arcade/android_updates").setMethodCallHandler { call, result ->
+            if (call.method != "openInstaller") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val opened = runCatching {
+                val root = File(cacheDir, "updates").canonicalPath + File.separator
+                val file = File(call.arguments as String).canonicalFile
+                require(file.path.startsWith(root) && file.extension == "apk" && file.isFile)
+                val uri = FileProvider.getUriForFile(this, "$packageName.documents", file)
+                startActivity(Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                })
+            }.isSuccess
+            result.success(opened)
+        }
         MethodChannel(messenger, "arcade/android_auth").setMethodCallHandler { call, result ->
             if (call.method != "openAuthTab") {
                 result.notImplemented()

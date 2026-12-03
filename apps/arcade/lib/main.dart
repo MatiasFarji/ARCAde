@@ -68,7 +68,7 @@ class _ArcadeModeState extends State<_ArcadeMode> {
   @override
   void initState() {
     super.initState();
-    unawaited(_updates.check());
+    _updates.start();
   }
 
   @override

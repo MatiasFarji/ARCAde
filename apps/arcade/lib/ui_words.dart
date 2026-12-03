@@ -199,7 +199,16 @@ const _translations = <String, Map<String, String>>{
     'No se pudieron consultar las actualizaciones.':
         'Could not check for updates.',
     'Tenés la última versión.': 'You have the latest version.',
-    'Descargar desde GitHub': 'Download from GitHub',
+    'Actualizar': 'Update',
+    'Ahora no': 'Not now',
+    'Esta versión no incluye notas de cambios.': 'This version has no release notes.',
+    'No hay un instalador disponible para este dispositivo.': 'There is no installer for this device.',
+    'Descargando actualización…': 'Downloading update…',
+    'Instalando actualización…': 'Installing update…',
+    'No se pudo descargar la actualización.': 'Could not download the update.',
+    'No se pudo abrir el instalador.': 'Could not open the installer.',
+    'No se pudo iniciar la actualización de macOS.':
+        'Could not start the macOS update.',
     'Buscar actualizaciones': 'Check for updates',
     'No volver a mostrar esta versión': 'Hide notice for this version',
     'Seguridad': 'Security',

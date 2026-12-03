@@ -2601,9 +2601,9 @@ void main() {
       ..activeProfile = '20100000025'
       ..certificate = (cuit: '20100000025', expiresAt: DateTime(2035));
     final updates = ReleaseUpdates(version: '0.1.9')
-      ..starting = false
       ..latest = PublishedRelease(ReleaseVersion.parse('0.1.10')!, null);
     addTearDown(updates.dispose);
+    await updates.dismiss(updates.latest!);
 
     await tester.pumpWidget(
       ArcadeApp(

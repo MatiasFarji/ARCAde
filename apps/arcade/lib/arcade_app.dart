@@ -172,23 +172,21 @@ class _ArcadeAppState extends State<ArcadeApp> {
       builder: updates != null && updates.requiredRelease != null
           ? (_, _) => ReleaseUpdateGate(updates)
           : null,
-      home: updates != null && updates.starting
-          ? ReleaseUpdateGate(updates)
-          : _Workspace(
-              repository: widget.repository,
-              workspace: widget.workspace,
-              padron: widget.padron,
-              diagnostics: widget.diagnostics,
-              releaseUpdates: updates,
-              demoMode: widget.demoMode,
-              onDemoModeChanged: widget.onDemoModeChanged,
-              initialGuide: widget.initialGuide,
-              onGuideChanged: widget.onGuideChanged,
-              language: _language,
-              onLanguage: (value) {
-                if (value != _language) setState(() => _language = value);
-              },
-            ),
+      home: _Workspace(
+        repository: widget.repository,
+        workspace: widget.workspace,
+        padron: widget.padron,
+        diagnostics: widget.diagnostics,
+        releaseUpdates: updates,
+        demoMode: widget.demoMode,
+        onDemoModeChanged: widget.onDemoModeChanged,
+        initialGuide: widget.initialGuide,
+        onGuideChanged: widget.onGuideChanged,
+        language: _language,
+        onLanguage: (value) {
+          if (value != _language) setState(() => _language = value);
+        },
+      ),
     );
   }
 }
@@ -244,6 +242,27 @@ class _Workspace extends StatefulWidget {
 }
 
 class _WorkspaceState extends State<_Workspace> {
+  bool _updateNoticeOpen = false;
+
+  void _presentUpdateNotice(ReleaseUpdates updates) {
+    if (_updateNoticeOpen ||
+        updates.pendingNotice == null ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return;
+    }
+    _updateNoticeOpen = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      try {
+        final release = updates.pendingNotice;
+        if (release == null || ModalRoute.isCurrentOf(context) != true) return;
+        updates.markNoticePresented(release);
+        await showReleaseUpdateNotice(context, updates, release);
+      } finally {
+        if (mounted) setState(() => _updateNoticeOpen = false);
+      }
+    });
+  }
   _Section _section = _Section.invoices;
   bool _showMoreSections = false;
   final _guideOverlay = GlobalKey<GuideOverlayState>();
@@ -4113,8 +4132,10 @@ class _WorkspaceState extends State<_Workspace> {
     final sideMargin = width >= 720 ? 10.0 : 5.0;
     final compactToolbar = width < 500;
     final updates = widget.releaseUpdates;
+    if (updates != null) _presentUpdateNotice(updates);
     final isSettings = _visibleSection == _Section.settings;
-    if (!_guidePrompt &&
+    if (!_updateNoticeOpen &&
+        !_guidePrompt &&
         widget.initialGuide == null &&
         widget.onGuideChanged != null &&
         !_guiding &&

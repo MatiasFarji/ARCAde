@@ -53,6 +53,61 @@ class MainFlutterWindow: NSWindow, ASWebAuthenticationPresentationContextProvidi
       binaryMessenger: flutterViewController.engine.binaryMessenger
     )
     windowChannel.setMethodCallHandler { [weak self] call, result in
+      if call.method == "startUpdate" {
+        let helper = Bundle.main.bundleURL.appendingPathComponent(
+          "Contents/Helpers/Actualizar ARCAde.app", isDirectory: true
+        )
+        guard let args = call.arguments as? [String: String],
+              let version = args["version"], let asset = args["asset"],
+              Bundle(url: helper)?.bundleIdentifier == "com.mattkingst.arcade.update" else {
+          result(false)
+          return
+        }
+        let files = FileManager.default
+        let request: URL
+        do {
+          let caches = try files.url(
+            for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+          )
+          let directory = caches.appendingPathComponent("com.example.arcade.update-requests", isDirectory: true)
+          try files.createDirectory(at: directory, withIntermediateDirectories: true,
+                                    attributes: [.posixPermissions: 0o700])
+          let document = directory.appendingPathComponent(UUID().uuidString + ".arcade-update-request")
+          let bundlePath = Bundle.main.bundleURL.standardizedFileURL.resolvingSymlinksInPath().path
+          let data = try JSONEncoder().encode(["version": version, "asset": asset, "bundlePath": bundlePath])
+          try data.write(to: document, options: .withoutOverwriting)
+          do {
+            try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: document.path)
+          } catch {
+            try? files.removeItem(at: document)
+            throw error
+          }
+          request = document
+        } catch {
+          result(false)
+          return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        configuration.addsToRecentItems = false
+        // Launch Services delivers the document to the helper even from App Sandbox.
+        NSWorkspace.shared.open([request], withApplicationAt: helper, configuration: configuration) { app, error in
+          DispatchQueue.main.async {
+            guard let app, error == nil else {
+              try? files.removeItem(at: request)
+              result(false)
+              return
+            }
+            Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { timer in
+              guard app.isTerminated else { return }
+              timer.invalidate()
+              try? files.removeItem(at: request)
+              result(true)
+            }
+          }
+        }
+        return
+      }
       if call.method == "showPDF" {
         guard let self = self,
               let bytes = call.arguments as? FlutterStandardTypedData,
