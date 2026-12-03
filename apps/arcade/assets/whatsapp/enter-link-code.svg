@@ -1,0 +1,168 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 352 700" fill="#101820" font-family="SF Pro Text, Roboto, Arial, sans-serif">
+  <title>Ingresar el código de vinculación</title>
+  <rect x="0" y="0" width="352" height="700" fill="#f4f3f1"/>
+  <rect x="0" y="0" width="352" height="57" fill="#fff"/>
+  <polyline points="31,30 17,30 24,23 17,30 24,37" fill="none" stroke="#101820" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="51" y="39" font-size="23">Ingresa el código</text>
+  <text x="23" y="89" font-size="14">Para obtener tu código, haz lo siguiente: abre</text>
+  <text x="23" y="109" font-size="14">WhatsApp en la web u otro dispositivo y haz clic</text>
+  <text x="23" y="128" font-size="14">en</text>
+  <text x="43" y="128" font-size="14" font-weight="700">Vincular con el número de teléfono.</text>
+  <text x="23" y="148" font-size="14" fill="#137e53" font-weight="700">Más información</text>
+  <rect x="20" y="207" width="30" height="43" fill="#fff" rx="10"/>
+  <rect x="21.5" y="208.5" width="27" height="40" fill="none" stroke="#18a459" stroke-width="3" rx="9"/>
+  <rect x="57" y="207" width="30" height="43" fill="#fff" rx="10"/>
+  <rect x="94" y="207" width="30" height="43" fill="#fff" rx="10"/>
+  <rect x="131" y="207" width="30" height="43" fill="#fff" rx="10"/>
+  <rect x="189" y="207" width="30" height="43" fill="#fff" rx="10"/>
+  <rect x="227" y="207" width="30" height="43" fill="#fff" rx="10"/>
+  <rect x="264" y="207" width="30" height="43" fill="#fff" rx="10"/>
+  <rect x="302" y="207" width="30" height="43" fill="#fff" rx="10"/>
+  <rect x="170" y="226" width="11" height="3" fill="#101820"/>
+  <text x="176" y="284" font-size="13.2" fill="#586067" font-weight="700" text-anchor="middle">Nunca ingreses un código si no lo solicitaste.</text>
+  <rect x="0" y="429" width="352" height="42" fill="#fff"/>
+  <text x="17.6" y="458" font-size="18" text-anchor="middle">1</text>
+  <text x="52.800000000000004" y="458" font-size="18" text-anchor="middle">2</text>
+  <text x="88.0" y="458" font-size="18" text-anchor="middle">3</text>
+  <text x="123.20000000000002" y="458" font-size="18" text-anchor="middle">4</text>
+  <text x="158.4" y="458" font-size="18" text-anchor="middle">5</text>
+  <text x="193.6" y="458" font-size="18" text-anchor="middle">6</text>
+  <text x="228.8" y="458" font-size="18" text-anchor="middle">7</text>
+  <text x="264.00000000000006" y="458" font-size="18" text-anchor="middle">8</text>
+  <text x="299.20000000000005" y="458" font-size="18" text-anchor="middle">9</text>
+  <text x="334.40000000000003" y="458" font-size="18" text-anchor="middle">0</text>
+  <rect x="0" y="471" width="352" height="229" fill="#c9ccd6"/>
+  <rect x="7.0" y="482" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="7.0" y="481" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="22.0" y="491" font-size="9" fill="#8d9198" text-anchor="middle">1</text>
+  <text x="22.0" y="513" font-size="22" fill="#0a0c0e" text-anchor="middle">Q</text>
+  <rect x="41.2" y="482" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="41.2" y="481" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="56.2" y="491" font-size="9" fill="#8d9198" text-anchor="middle">2</text>
+  <text x="56.2" y="513" font-size="22" fill="#0a0c0e" text-anchor="middle">W</text>
+  <rect x="75.4" y="482" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="75.4" y="481" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="90.4" y="491" font-size="9" fill="#8d9198" text-anchor="middle">3</text>
+  <text x="90.4" y="513" font-size="22" fill="#0a0c0e" text-anchor="middle">E</text>
+  <rect x="109.6" y="482" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="109.6" y="481" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="124.6" y="491" font-size="9" fill="#8d9198" text-anchor="middle">4</text>
+  <text x="124.6" y="513" font-size="22" fill="#0a0c0e" text-anchor="middle">R</text>
+  <rect x="143.8" y="482" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="143.8" y="481" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="158.8" y="491" font-size="9" fill="#8d9198" text-anchor="middle">5</text>
+  <text x="158.8" y="513" font-size="22" fill="#0a0c0e" text-anchor="middle">T</text>
+  <rect x="178.0" y="482" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="178.0" y="481" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="193.0" y="491" font-size="9" fill="#8d9198" text-anchor="middle">6</text>
+  <text x="193.0" y="513" font-size="22" fill="#0a0c0e" text-anchor="middle">Y</text>
+  <rect x="212.2" y="482" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="212.2" y="481" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="227.2" y="491" font-size="9" fill="#8d9198" text-anchor="middle">7</text>
+  <text x="227.2" y="513" font-size="22" fill="#0a0c0e" text-anchor="middle">U</text>
+  <rect x="246.4" y="482" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="246.4" y="481" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="261.4" y="491" font-size="9" fill="#8d9198" text-anchor="middle">8</text>
+  <text x="261.4" y="513" font-size="22" fill="#0a0c0e" text-anchor="middle">I</text>
+  <rect x="280.6" y="482" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="280.6" y="481" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="295.6" y="491" font-size="9" fill="#8d9198" text-anchor="middle">9</text>
+  <text x="295.6" y="513" font-size="22" fill="#0a0c0e" text-anchor="middle">O</text>
+  <rect x="314.8" y="482" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="314.8" y="481" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="329.8" y="491" font-size="9" fill="#8d9198" text-anchor="middle">0</text>
+  <text x="329.8" y="513" font-size="22" fill="#0a0c0e" text-anchor="middle">P</text>
+  <rect x="24.0" y="537" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="24.0" y="536" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="39.0" y="546" font-size="9" fill="#8d9198" text-anchor="middle">@</text>
+  <text x="39.0" y="568" font-size="22" fill="#0a0c0e" text-anchor="middle">A</text>
+  <rect x="58.2" y="537" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="58.2" y="536" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="73.2" y="546" font-size="9" fill="#8d9198" text-anchor="middle">#</text>
+  <text x="73.2" y="568" font-size="22" fill="#0a0c0e" text-anchor="middle">S</text>
+  <rect x="92.4" y="537" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="92.4" y="536" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="107.4" y="546" font-size="9" fill="#8d9198" text-anchor="middle">$</text>
+  <text x="107.4" y="568" font-size="22" fill="#0a0c0e" text-anchor="middle">D</text>
+  <rect x="126.6" y="537" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="126.6" y="536" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="141.6" y="546" font-size="9" fill="#8d9198" text-anchor="middle">%</text>
+  <text x="141.6" y="568" font-size="22" fill="#0a0c0e" text-anchor="middle">F</text>
+  <rect x="160.8" y="537" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="160.8" y="536" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="175.8" y="546" font-size="9" fill="#8d9198" text-anchor="middle">&amp;</text>
+  <text x="175.8" y="568" font-size="22" fill="#0a0c0e" text-anchor="middle">G</text>
+  <rect x="195.0" y="537" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="195.0" y="536" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="210.0" y="546" font-size="9" fill="#8d9198" text-anchor="middle">-</text>
+  <text x="210.0" y="568" font-size="22" fill="#0a0c0e" text-anchor="middle">H</text>
+  <rect x="229.2" y="537" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="229.2" y="536" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="244.2" y="546" font-size="9" fill="#8d9198" text-anchor="middle">+</text>
+  <text x="244.2" y="568" font-size="22" fill="#0a0c0e" text-anchor="middle">J</text>
+  <rect x="263.4" y="537" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="263.4" y="536" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="278.4" y="546" font-size="9" fill="#8d9198" text-anchor="middle">(</text>
+  <text x="278.4" y="568" font-size="22" fill="#0a0c0e" text-anchor="middle">K</text>
+  <rect x="297.6" y="537" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="297.6" y="536" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="312.6" y="546" font-size="9" fill="#8d9198" text-anchor="middle">)</text>
+  <text x="312.6" y="568" font-size="22" fill="#0a0c0e" text-anchor="middle">L</text>
+  <rect x="58.0" y="592" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="58.0" y="591" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="73.0" y="601" font-size="9" fill="#8d9198" text-anchor="middle">*</text>
+  <text x="73.0" y="623" font-size="22" fill="#0a0c0e" text-anchor="middle">Z</text>
+  <rect x="92.2" y="592" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="92.2" y="591" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="107.2" y="601" font-size="9" fill="#8d9198" text-anchor="middle">"</text>
+  <text x="107.2" y="623" font-size="22" fill="#0a0c0e" text-anchor="middle">X</text>
+  <rect x="126.4" y="592" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="126.4" y="591" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="141.4" y="601" font-size="9" fill="#8d9198" text-anchor="middle">'</text>
+  <text x="141.4" y="623" font-size="22" fill="#0a0c0e" text-anchor="middle">C</text>
+  <rect x="160.6" y="592" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="160.6" y="591" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="175.6" y="601" font-size="9" fill="#8d9198" text-anchor="middle">:</text>
+  <text x="175.6" y="623" font-size="22" fill="#0a0c0e" text-anchor="middle">V</text>
+  <rect x="194.8" y="592" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="194.8" y="591" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="209.8" y="601" font-size="9" fill="#8d9198" text-anchor="middle">;</text>
+  <text x="209.8" y="623" font-size="22" fill="#0a0c0e" text-anchor="middle">B</text>
+  <rect x="229.0" y="592" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="229.0" y="591" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="244.0" y="601" font-size="9" fill="#8d9198" text-anchor="middle">!</text>
+  <text x="244.0" y="623" font-size="22" fill="#0a0c0e" text-anchor="middle">N</text>
+  <rect x="263.2" y="592" width="30" height="43" fill="#969ba7" rx="4"/>
+  <rect x="263.2" y="591" width="30" height="42" fill="#fff" rx="4"/>
+  <text x="278.2" y="601" font-size="9" fill="#8d9198" text-anchor="middle">?</text>
+  <text x="278.2" y="623" font-size="22" fill="#0a0c0e" text-anchor="middle">M</text>
+  <rect x="7" y="592" width="46" height="43" fill="#969ba7" rx="5"/>
+  <rect x="7" y="591" width="46" height="43" fill="#a4aab7" rx="5"/>
+  <rect x="298" y="592" width="47" height="43" fill="#969ba7" rx="5"/>
+  <rect x="298" y="591" width="47" height="43" fill="#a4aab7" rx="5"/>
+  <rect x="7" y="647" width="41" height="43" fill="#969ba7" rx="5"/>
+  <rect x="7" y="646" width="41" height="43" fill="#a4aab7" rx="5"/>
+  <rect x="53" y="647" width="29" height="43" fill="#969ba7" rx="5"/>
+  <rect x="53" y="646" width="29" height="43" fill="#a4aab7" rx="5"/>
+  <rect x="87" y="647" width="30" height="43" fill="#969ba7" rx="5"/>
+  <rect x="87" y="646" width="30" height="43" fill="#a4aab7" rx="5"/>
+  <rect x="122" y="647" width="137" height="43" fill="#969ba7" rx="5"/>
+  <rect x="122" y="646" width="137" height="43" fill="#fff" rx="5"/>
+  <rect x="264" y="647" width="30" height="43" fill="#969ba7" rx="5"/>
+  <rect x="264" y="646" width="30" height="43" fill="#a4aab7" rx="5"/>
+  <rect x="299" y="647" width="46" height="43" fill="#969ba7" rx="5"/>
+  <rect x="299" y="646" width="46" height="43" fill="#0958f7" rx="5"/>
+  <polygon points="22,613 30,604 38,613 34,613 34,619 26,619 26,613" fill="#0a0c0e"/>
+  <rect x="26" y="621" width="8" height="2" fill="#0a0c0e"/>
+  <polyline points="312,613 318,607 332,607 332,620 318,620 312,613" fill="none" stroke="#101820" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="321,610 327,617 324,614 327,610 321,617" fill="none" stroke="#101820" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="68" cy="668" r="8" fill="none" stroke="#101820" stroke-width="1.4"/>
+  <polyline points="68,660 65,663 64,668 65,673 68,676 71,673 72,668 71,663 68,660 68,676" fill="none" stroke="#101820" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="61,665 75,665" fill="none" stroke="#101820" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="61,671 75,671" fill="none" stroke="#101820" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="27.5" y="673" font-size="15" text-anchor="middle">?123</text>
+  <text x="102" y="675" font-size="16" text-anchor="middle">,</text>
+  <text x="190.5" y="672" font-size="12" fill="#9b9b9b" text-anchor="middle">English(United States)</text>
+  <text x="279" y="675" font-size="16" text-anchor="middle">.</text>
+  <text x="322" y="673" font-size="15" fill="#fff" text-anchor="middle">Done</text>
+</svg>

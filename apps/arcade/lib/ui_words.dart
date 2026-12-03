@@ -306,7 +306,7 @@ const _translations = <String, Map<String, String>>{
     'Forzar desvinculación de WhatsApp': 'Force unlink WhatsApp',
     'Borrar autorización': 'Clear authorization',
     'Se borrará la autorización del dispositivo y de Drive. Si el dispositivo sigue apareciendo en WhatsApp, quitalo desde Dispositivos vinculados.': 'The authorization will be removed from this device and Drive. If the device still appears in WhatsApp, remove it from Linked devices.',
-    'Ver capturas de la vinculación': 'View linking screenshots',
+    'Instrucciones': 'Instructions',
     'Paso anterior': 'Previous step',
     'Paso siguiente': 'Next step',
     'En WhatsApp, abrí el menú y tocá Dispositivos vinculados.':

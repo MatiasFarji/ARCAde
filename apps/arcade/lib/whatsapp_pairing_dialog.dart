@@ -7,6 +7,7 @@ import 'package:whatsapp_client/whatsapp_client.dart';
 
 import 'ui_words.dart';
 import 'workspace.dart';
+import 'whatsapp_guide_image.dart';
 import 'authorization_backup_checkbox.dart';
 
 final class WhatsAppPairingDialog extends StatefulWidget {
@@ -233,23 +234,23 @@ class _PairingGuideState extends State<_PairingGuide> {
   Widget build(BuildContext context) {
     final steps = [
       (
-        'open-linked-devices.png',
+        'open-linked-devices.svg',
         widget.byPhone
             ? 'En WhatsApp, abrí el menú y tocá Dispositivos vinculados.'
             : 'En WhatsApp, abrí el menú y tocá Dispositivos vinculados. Tocá Vincular un dispositivo y escaneá el QR.',
       ),
       if (widget.byPhone) ...const [
         (
-          'link-by-phone.png',
+          'link-by-phone.svg',
           'Tocá Vincular un dispositivo y elegí Vincular con el número de teléfono.',
         ),
-        ('enter-link-code.jpeg', 'Ingresá el código que muestra ARCAde.'),
+        ('enter-link-code.svg', 'Ingresá el código que muestra ARCAde.'),
       ],
     ];
     final (asset, label) = steps[_index];
     return ExpansionTile(
       tilePadding: EdgeInsets.zero,
-      title: const UiText('Ver capturas de la vinculación'),
+      title: const UiText('Instrucciones'),
       children: [
         if (steps.length > 1)
           Row(
@@ -272,13 +273,7 @@ class _PairingGuideState extends State<_PairingGuide> {
           ),
         UiText(label),
         const SizedBox(height: 6),
-        Image.asset(
-          'assets/whatsapp/$asset',
-          width: 255,
-          height: 300,
-          fit: BoxFit.contain,
-          excludeFromSemantics: true,
-        ),
+        WhatsAppGuideImage(asset: 'assets/whatsapp/$asset'),
         const SizedBox(height: 12),
       ],
     );

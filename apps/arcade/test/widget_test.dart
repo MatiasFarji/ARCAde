@@ -21,6 +21,7 @@ import 'package:arcade/invoice_pdf.dart';
 import 'package:arcade/release_manifest.dart';
 import 'package:arcade/release_updates.dart';
 import 'package:arcade/workspace.dart';
+import 'package:arcade/whatsapp_guide_image.dart';
 import 'package:arcade/whatsapp_pairing_dialog.dart';
 import 'package:arcade/workspace_profiles.dart';
 import 'package:billing_domain/billing_domain.dart';
@@ -432,48 +433,62 @@ void main() {
     (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      const assets = [
+        'open-linked-devices.svg',
+        'link-by-phone.svg',
+        'enter-link-code.svg',
+      ];
+      final artwork = await tester.runAsync(() async => {
+        for (final asset in assets)
+          'assets/whatsapp/$asset': await rootBundle.loadString(
+            'assets/whatsapp/$asset',
+          ),
+      });
+      final illustration = find.byType(WhatsAppGuideImage);
+      final vectorPaint = find.descendant(
+        of: illustration,
+        matching: find.byType(CustomPaint),
+      );
+      void expectStep(int index) {
+        expect(illustration, findsOneWidget);
+        expect(vectorPaint, findsOneWidget);
+        expect(
+          tester.widget<WhatsAppGuideImage>(illustration).asset,
+          'assets/whatsapp/${assets[index]}',
+        );
+      }
+
       await tester.pumpWidget(
-        MaterialApp(
-          home: WhatsAppPairingDialog(workspace: _PairingWorkspace()),
+        DefaultAssetBundle(
+          bundle: _GuideTestAssetBundle(artwork!),
+          child: MaterialApp(
+            home: WhatsAppPairingDialog(workspace: _PairingWorkspace()),
+          ),
         ),
       );
       await tester.pumpAndSettle();
       expect(find.text('Tu número de WhatsApp'), findsOneWidget);
-      await tester.tap(find.text('Ver capturas de la vinculación'));
+      await tester.tap(find.text('Instrucciones'));
       await tester.pumpAndSettle();
-      expect(find.byType(Image), findsOneWidget);
+      expectStep(0);
       expect(find.text('1 / 3'), findsOneWidget);
       await tester.tap(find.byIcon(Icons.chevron_right));
       await tester.pumpAndSettle();
       expect(find.text('2 / 3'), findsOneWidget);
-      expect(find.byType(Image), findsOneWidget);
+      expectStep(1);
       await tester.tap(find.byIcon(Icons.chevron_right));
       await tester.pumpAndSettle();
       expect(find.text('3 / 3'), findsOneWidget);
+      expectStep(2);
       await tester.tap(find.byIcon(Icons.chevron_left));
       await tester.pumpAndSettle();
       expect(find.text('2 / 3'), findsOneWidget);
       await tester.tap(find.text('QR'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Ver capturas de la vinculación'));
+      await tester.tap(find.text('Instrucciones'));
       await tester.pumpAndSettle();
-      expect(find.byType(Image), findsOneWidget);
+      expectStep(0);
       expect(find.byIcon(Icons.chevron_right), findsNothing);
-      final screenshot = tester.widget<Image>(find.byType(Image));
-      expect(
-        (screenshot.image as AssetImage).assetName,
-        'assets/whatsapp/open-linked-devices.png',
-      );
-      for (final asset in [
-        'open-linked-devices.png',
-        'link-by-phone.png',
-        'enter-link-code.jpeg',
-      ]) {
-        expect(
-          (await rootBundle.load('assets/whatsapp/$asset')).lengthInBytes,
-          greaterThan(0),
-        );
-      }
     },
   );
 
@@ -3300,6 +3315,23 @@ final class _TestProfileWorkspace extends _TestWorkspace
 
 final class _TestProfileMessagingWorkspace extends _TestProfileWorkspace
     with _TestGmailState, _TestWhatsAppPairing {}
+
+final class _GuideTestAssetBundle extends CachingAssetBundle {
+  _GuideTestAssetBundle(this.artwork);
+
+  final Map<String, String> artwork;
+
+  @override
+  Future<String> loadString(String key, {bool cache = true}) {
+    final source = artwork[key];
+    return source == null
+        ? super.loadString(key, cache: cache)
+        : SynchronousFuture(source);
+  }
+
+  @override
+  Future<ByteData> load(String key) => rootBundle.load(key);
+}
 
 final class _PairingWorkspace extends _TestWorkspace
     with _TestWhatsAppPairing {

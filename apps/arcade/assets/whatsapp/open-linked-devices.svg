@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 323 700" fill="#101820" font-family="Roboto, Arial, sans-serif">
+  <title>Abrir Dispositivos vinculados</title>
+  <rect x="0" y="0" width="323" height="700" fill="#fff"/>
+  <rect x="0" y="74" width="323" height="518" fill="#eee"/>
+  <rect x="114" y="74" width="206" height="282" fill="#00000012" rx="13"/>
+  <rect x="115" y="74" width="204" height="280" fill="#fcfcfc" rx="12"/>
+  <text x="129" y="113" font-size="15">Nuevo grupo</text>
+  <text x="129" y="156" font-size="15">Nueva difusión</text>
+  <text x="129" y="199" font-size="15">Dispositivos vinculados</text>
+  <text x="129" y="242" font-size="15">Destacado</text>
+  <text x="129" y="285" font-size="15">Marcar todos como leídos</text>
+  <text x="129" y="328" font-size="15">Ajustes</text>
+  <rect x="118" y="175" width="197" height="38" fill="none" stroke="#f00" stroke-width="4" rx="9"/>
+  <polygon points="47,191 94,191 94,182 112,195 94,207 94,199 47,199" fill="#f00"/>
+  <text x="14" y="60" font-size="21" fill="#0ba75b" font-weight="700">WhatsApp</text>
+  <rect x="257" y="47" width="16" height="12" fill="none" stroke="#101820" stroke-width="2" rx="2"/>
+  <polyline points="260,47 262,44.5 268,44.5 270,47" fill="none" stroke="#101820" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="265" cy="53" r="3.2" fill="none" stroke="#101820" stroke-width="1.6"/>
+  <circle cx="303" cy="46" r="1.8" fill="#101820"/>
+  <circle cx="303" cy="52" r="1.8" fill="#101820"/>
+  <circle cx="303" cy="58" r="1.8" fill="#101820"/>
+  <rect x="26.0" y="16.0" width="1.6" height="2.0" fill="#636869"/>
+  <rect x="28.7" y="14.1" width="1.6" height="3.9" fill="#636869"/>
+  <rect x="31.4" y="12.2" width="1.6" height="5.8" fill="#636869"/>
+  <rect x="34.1" y="10.3" width="1.6" height="7.699999999999999" fill="#636869"/>
+  <rect x="44.0" y="16.0" width="1.6" height="2.0" fill="#636869"/>
+  <rect x="46.7" y="14.1" width="1.6" height="3.9" fill="#636869"/>
+  <rect x="49.4" y="12.2" width="1.6" height="5.8" fill="#636869"/>
+  <rect x="52.1" y="10.3" width="1.6" height="7.699999999999999" fill="#636869"/>
+  <polyline points="57,11 60,9 64,9 68,11" fill="none" stroke="#636869" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="59,13 62,11.5 66,13" fill="none" stroke="#636869" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="61,15 63,14 65,15" fill="none" stroke="#636869" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="63" cy="17" r="0.8" fill="#636869"/>
+  <rect x="74" y="9" width="5" height="9" fill="none" stroke="#636869" stroke-width="1" rx="1"/>
+  <polyline points="71,11 71,16" fill="none" stroke="#636869" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="81,11 81,16" fill="none" stroke="#636869" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="230" y="18" font-size="10" fill="#626566">40 %</text>
+  <rect x="255" y="9" width="15" height="8" fill="none" stroke="#636869" stroke-width="1" rx="1"/>
+  <rect x="256" y="10" width="5" height="6" fill="#636869" rx="0.5"/>
+  <rect x="271" y="11" width="1" height="4" fill="#636869"/>
+  <text x="276" y="18" font-size="10" fill="#626566">18:44</text>
+  <rect x="12" y="602" width="57" height="30" fill="#d4f8d1" rx="15"/>
+  <rect x="31" y="610" width="18" height="14" fill="#17623d" rx="2"/>
+  <polygon points="30,611 32,611 32,616" fill="#17623d"/>
+  <polyline points="35,615 44,615" fill="none" stroke="#fff" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="35,619 42,619" fill="none" stroke="#fff" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="50" cy="610" r="6.5" fill="#13a757"/>
+  <text x="50" y="613.5" font-size="9" fill="#fff" font-weight="700" text-anchor="middle">1</text>
+  <circle cx="121" cy="617" r="8" fill="none" stroke="#101820" stroke-width="1.8"/>
+  <circle cx="121" cy="617" r="4.5" fill="none" stroke="#101820" stroke-width="1.5"/>
+  <polyline points="115,622 113,626 118,624" fill="none" stroke="#101820" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="202" cy="613" r="2.7" fill="none" stroke="#101820" stroke-width="1.5"/>
+  <circle cx="194" cy="615" r="2" fill="none" stroke="#101820" stroke-width="1.5"/>
+  <circle cx="210" cy="615" r="2" fill="none" stroke="#101820" stroke-width="1.5"/>
+  <polyline points="195,623 195,620 198,618 205,618 208,620 208,623 195,623" fill="none" stroke="#101820" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="192,619 190,621 190,623 192,623" fill="none" stroke="#101820" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="212,619 214,621 214,623 212,623" fill="none" stroke="#101820" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="276,609 279,610 279,613 277,615 281,620 284,621 286,619 289,620 289,624 284,624 280,622 277,619 275,615 274,611 276,609" fill="none" stroke="#101820" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="40" y="650" font-size="13" font-weight="700" text-anchor="middle">Chats</text>
+  <text x="121" y="650" font-size="13" text-anchor="middle">Novedades</text>
+  <text x="202" y="650" font-size="13" text-anchor="middle">Comunidades</text>
+  <text x="282" y="650" font-size="13" text-anchor="middle">Llamadas</text>
+  <polyline points="86,682 98,675 98,689 86,682" fill="none" stroke="#888" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="161.5" cy="682" r="6.8" fill="none" stroke="#888" stroke-width="1.3"/>
+  <rect x="224" y="676" width="12" height="12" fill="none" stroke="#888" stroke-width="1.3" rx="0.6"/>
+</svg>

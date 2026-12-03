@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 355 700" fill="#101820" font-family="Roboto, Arial, sans-serif">
+  <title>Vincular con el número de teléfono</title>
+  <rect x="0" y="0" width="355" height="700" fill="#101315"/>
+  <rect x="0" y="0" width="355" height="54" fill="#fcfcfc"/>
+  <rect x="0" y="54" width="355" height="104" fill="#f4f5f7"/>
+  <polyline points="31,26 17,26 24,19 17,26 24,33" fill="none" stroke="#101820" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="51" y="36" font-size="23">Escanea el código QR</text>
+  <text x="177.5" y="91" font-size="20" fill="#62666b" text-anchor="middle">Abre web.whatsapp.com, la</text>
+  <text x="177.5" y="114" font-size="20" fill="#62666b" text-anchor="middle">aplicación de escritorio u otros</text>
+  <text x="177.5" y="137" font-size="20" fill="#62666b" text-anchor="middle">dispositivos.</text>
+  <rect x="44" y="294" width="267" height="267" fill="#0b0706" rx="8"/>
+  <rect x="0" y="646" width="355" height="54" fill="#0c0e10"/>
+  <rect x="53" y="656" width="249" height="34" fill="none" stroke="#b2ff27" stroke-width="4" rx="10"/>
+  <text x="177.5" y="679" font-size="15" fill="#fff" text-anchor="middle">Vincular con el número de teléfono</text>
+</svg>
