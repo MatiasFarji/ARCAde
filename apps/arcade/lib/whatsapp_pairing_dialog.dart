@@ -5,10 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qr/qr.dart';
 import 'package:whatsapp_client/whatsapp_client.dart';
 
-import 'ui_words.dart';
-import 'workspace.dart';
-import 'whatsapp_guide_image.dart';
 import 'authorization_backup_checkbox.dart';
+import 'client_phone_field.dart';
+import 'ui_words.dart';
+import 'whatsapp_guide_image.dart';
+import 'workspace.dart';
 
 final class WhatsAppPairingDialog extends StatefulWidget {
   const WhatsAppPairingDialog({super.key, required this.workspace, this.trace});
@@ -21,7 +22,8 @@ final class WhatsAppPairingDialog extends StatefulWidget {
 }
 
 class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
-  final _phone = TextEditingController();
+  final _phoneForm = GlobalKey<FormState>();
+  String? _phone;
   bool get _mobile =>
       defaultTargetPlatform == TargetPlatform.android ||
       defaultTargetPlatform == TargetPlatform.iOS;
@@ -49,13 +51,10 @@ class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
 
   Future<void> _start() async {
     if (_attempt != null) return;
-    final phone = _phone.text.trim().replaceAll(RegExp(r'[\s()-]'), '');
-    if (_byPhone && !RegExp(r'^\+[1-9][0-9]{7,14}$').hasMatch(phone)) {
-      setState(
-        () =>
-            _error = 'Ingresá tu número de WhatsApp en formato internacional.',
-      );
-      return;
+    if (_byPhone) {
+      final form = _phoneForm.currentState!;
+      if (!form.validate()) return;
+      form.save();
     }
     if (_showQrRefresh) {
       widget.trace?.call('Vinculación: apertura manual de una sesión QR.');
@@ -68,7 +67,7 @@ class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
     var qrExpired = false;
     try {
       final result = await attempt.run(
-        phone: _byPhone ? phone : null,
+        phone: _byPhone ? _phone : null,
         trace: widget.trace,
         onQrExpired: () {
           if (mounted && identical(_attempt, attempt)) {
@@ -147,7 +146,6 @@ class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
   void dispose() {
     final attempt = _attempt;
     if (attempt != null) unawaited(attempt.close());
-    _phone.dispose();
     super.dispose();
   }
 
@@ -174,18 +172,23 @@ class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
                   ? null
                   : _selectMethod,
             ),
-            if (_byPhone) ...[
-              const SizedBox(height: 12),
-              TextField(
-                controller: _phone,
-                enabled: _attempt == null,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                  label: UiText('Tu número de WhatsApp'),
-                  hintText: '+549…',
+            Visibility(
+              visible: _byPhone,
+              maintainState: true,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Form(
+                  key: _phoneForm,
+                  child: ClientPhoneField(
+                    initial: null,
+                    label: 'Tu número de WhatsApp',
+                    isRequired: true,
+                    enabled: _attempt == null,
+                    onSaved: (phone) => _phone = phone,
+                  ),
                 ),
               ),
-            ],
+            ),
             const SizedBox(height: 12),
             _PairingGuide(key: ValueKey(_byPhone), byPhone: _byPhone),
             if (_challenge != null || _showQrRefresh) ...[

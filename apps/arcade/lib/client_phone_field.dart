@@ -30,10 +30,16 @@ class ClientPhoneField extends StatefulWidget {
     super.key,
     required this.initial,
     required this.onSaved,
+    this.label = 'Teléfono (opcional)',
+    this.isRequired = false,
+    this.enabled = true,
   });
 
   final String? initial;
   final ValueChanged<String?> onSaved;
+  final String label;
+  final bool isRequired;
+  final bool enabled;
 
   @override
   State<ClientPhoneField> createState() => _ClientPhoneFieldState();
@@ -121,7 +127,12 @@ class _ClientPhoneFieldState extends State<ClientPhoneField> {
       _countryLabel,
       (country) => [country.code, country.region, country.es, country.en],
     );
-    if (selected == null || !mounted || selected == _country) return;
+    if (selected == null ||
+        !mounted ||
+        !widget.enabled ||
+        selected == _country) {
+      return;
+    }
     setState(() {
       if (!_isArgentine && selected.region == _argentina) _prefix = '9';
       _country = selected;
@@ -140,7 +151,12 @@ class _ClientPhoneFieldState extends State<ClientPhoneField> {
       label,
       (option) => [option.$1, option.$2, option.$3, label(option)],
     );
-    if (selected == null || !mounted || selected.$1 == _prefix) return;
+    if (selected == null ||
+        !mounted ||
+        !widget.enabled ||
+        selected.$1 == _prefix) {
+      return;
+    }
     setState(() {
       _prefix = selected.$1;
       _changed = true;
@@ -214,7 +230,7 @@ class _ClientPhoneFieldState extends State<ClientPhoneField> {
   Widget _selector(String label, String value, VoidCallback open) => Tooltip(
     message: uiWords(context, label),
     child: OutlinedButton(
-      onPressed: open,
+      onPressed: widget.enabled ? open : null,
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(0, 52),
         padding: const EdgeInsets.symmetric(horizontal: 5),
@@ -236,10 +252,7 @@ class _ClientPhoneFieldState extends State<ClientPhoneField> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     spacing: 6,
     children: [
-      UiText(
-        'Teléfono (opcional)',
-        style: Theme.of(context).textTheme.titleSmall,
-      ),
+      UiText(widget.label, style: Theme.of(context).textTheme.titleSmall),
       Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 6,
@@ -263,10 +276,11 @@ class _ClientPhoneFieldState extends State<ClientPhoneField> {
             ),
           Expanded(
             child: Semantics(
-              label: uiWords(context, 'Teléfono (opcional)'),
+              label: uiWords(context, widget.label),
               child: TextFormField(
                 key: const ValueKey('client-phone-number'),
                 controller: _number,
+                enabled: widget.enabled,
                 keyboardType: TextInputType.phone,
                 decoration: InputDecoration(
                   hintText: _isArgentine && (_prefix == '9' || _prefix.isEmpty)
@@ -279,15 +293,20 @@ class _ClientPhoneFieldState extends State<ClientPhoneField> {
                 ),
                 onChanged: (_) => _changed = true,
                 validator: (value) {
-                  if (!_changed ||
-                      value!.trim().isEmpty ||
-                      _formatPhone(value) != null) {
+                  final phone = value ?? '';
+                  if (!widget.isRequired &&
+                      (!_changed || phone.trim().isEmpty)) {
+                    return null;
+                  }
+                  if (_formatPhone(phone) != null) {
                     return null;
                   }
                   return uiWords(context, 'Ingresá un teléfono válido.');
                 },
                 onSaved: (value) => widget.onSaved(
-                  !_changed ? widget.initial : _formatPhone(value ?? ''),
+                  !_changed && !widget.isRequired
+                      ? widget.initial
+                      : _formatPhone(value ?? ''),
                 ),
               ),
             ),

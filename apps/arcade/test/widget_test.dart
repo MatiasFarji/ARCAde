@@ -472,6 +472,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Tu número de WhatsApp'), findsOneWidget);
+      expect(find.text('+54'), findsOneWidget);
+      expect(find.byTooltip('Area code'), findsOneWidget);
+      await tester.tap(find.text('Generar código'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter a valid phone number.'), findsOneWidget);
       expect(pairingTrace, isEmpty);
       await tester.tap(find.text('Instrucciones'));
       await tester.pumpAndSettle();
