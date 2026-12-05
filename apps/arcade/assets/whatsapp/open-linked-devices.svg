@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 323 700" fill="#101820" font-family="Roboto, Arial, sans-serif">
-  <title>Abrir Dispositivos vinculados</title>
+  <title>1. Abrir el menú de tres puntos. 2. Tocar Dispositivos vinculados.</title>
   <rect x="0" y="0" width="323" height="700" fill="#fff"/>
   <rect x="0" y="74" width="323" height="518" fill="#eee"/>
   <rect x="114" y="74" width="206" height="282" fill="#00000012" rx="13"/>
@@ -10,8 +10,10 @@
   <text x="129" y="242" font-size="15">Destacado</text>
   <text x="129" y="285" font-size="15">Marcar todos como leídos</text>
   <text x="129" y="328" font-size="15">Ajustes</text>
-  <rect x="118" y="175" width="197" height="38" fill="none" stroke="#f00" stroke-width="4" rx="9"/>
-  <polygon points="47,191 94,191 94,182 112,195 94,207 94,199 47,199" fill="#f00"/>
+  <rect x="118" y="175" width="197" height="38" fill="none" stroke="#c62828" stroke-width="4" rx="9"/>
+  <polygon points="47,191 94,191 94,182 112,195 94,207 94,199 47,199" fill="#c62828"/>
+  <circle cx="30" cy="195" r="14" fill="#c62828"/>
+  <text x="30" y="201" font-size="17" fill="#fff" font-weight="700" text-anchor="middle">2</text>
   <text x="14" y="60" font-size="21" fill="#0ba75b" font-weight="700">WhatsApp</text>
   <rect x="257" y="47" width="16" height="12" fill="none" stroke="#101820" stroke-width="2" rx="2"/>
   <polyline points="260,47 262,44.5 268,44.5 270,47" fill="none" stroke="#101820" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -19,6 +21,9 @@
   <circle cx="303" cy="46" r="1.8" fill="#101820"/>
   <circle cx="303" cy="52" r="1.8" fill="#101820"/>
   <circle cx="303" cy="58" r="1.8" fill="#101820"/>
+  <circle cx="303" cy="52" r="12" fill="none" stroke="#c62828" stroke-width="3.5"/>
+  <circle cx="285" cy="32" r="12" fill="#c62828"/>
+  <text x="285" y="38" font-size="17" fill="#fff" font-weight="700" text-anchor="middle">1</text>
   <rect x="26.0" y="16.0" width="1.6" height="2.0" fill="#636869"/>
   <rect x="28.7" y="14.1" width="1.6" height="3.9" fill="#636869"/>
   <rect x="31.4" y="12.2" width="1.6" height="5.8" fill="#636869"/>
