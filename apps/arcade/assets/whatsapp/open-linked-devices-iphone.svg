@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 470" fill="#f8f6f1" font-family="Roboto, Arial, sans-serif">
+  <title>iPhone: 1. Tocá tu perfil. 2. Tocá Dispositivos vinculados.</title>
+  <rect x="14" y="5" width="292" height="460" rx="26" fill="#394554"/>
+  <rect x="20" y="11" width="280" height="448" rx="21" fill="#121a23"/>
+  <rect x="139" y="20" width="42" height="4" rx="2" fill="#546275"/>
+  <circle cx="271" cy="48" r="13" fill="#263441"/>
+  <polygon points="271,39 274,42 278,42 278,46 281,48 278,51 278,55 274,55 271,58 268,55 264,55 264,51 261,48 264,46 264,42 268,42" fill="none" stroke="#d7e1eb" stroke-width="1.2" stroke-linejoin="round"/>
+  <circle cx="271" cy="48" r="2.9" fill="none" stroke="#d7e1eb" stroke-width="1.3"/>
+  <rect x="136" y="41" width="48" height="48" rx="12" fill="#57b842"/>
+  <rect x="159" y="41" width="25" height="48" rx="11" fill="#087e75"/>
+  <polygon points="160,51 152,53 146,59 145,67 148,74 155,79 163,80 172,76 176,70 177,65 167,65 165,70 160,72 155,70 153,65 155,60 160,59" fill="#087e75" stroke="#fff" stroke-width="1.1" stroke-linejoin="round"/>
+  <polygon points="164,51 172,54 176,61 164,61" fill="#57b842" stroke="#fff" stroke-width="1.1" stroke-linejoin="round"/>
+  <text x="160" y="113" text-anchor="middle" font-size="21" font-weight="700">ARCAde</text>
+  <rect x="38" y="126" width="116" height="26" rx="7" fill="#263441"/>
+  <rect x="166" y="126" width="116" height="26" rx="7" fill="#263441"/>
+  <text x="96" y="143" text-anchor="middle" font-size="12">Editar perfil</text>
+  <text x="224" y="143" text-anchor="middle" font-size="12">Compartir perfil</text>
+  <text x="40" y="174" font-size="13" fill="#b9c9d8">Configuración</text>
+  <rect x="35" y="183" width="250" height="198" rx="10" fill="#202c39"/>
+  <polyline points="68,216 275,216" fill="none" stroke="#394a5d" stroke-width="1"/>
+  <polyline points="68,249 275,249" fill="none" stroke="#394a5d" stroke-width="1"/>
+  <polyline points="68,282 275,282" fill="none" stroke="#394a5d" stroke-width="1"/>
+  <polyline points="68,315 275,315" fill="none" stroke="#394a5d" stroke-width="1"/>
+  <polyline points="68,348 275,348" fill="none" stroke="#394a5d" stroke-width="1"/>
+  <polygon points="44,197 48,192 56,192 60,197 52,206" fill="none" stroke="#b9c9d8" stroke-width="1.5" stroke-linejoin="round"/>
+  <polyline points="49,198 52,198 54,195 54,199 56,199" fill="none" stroke="#b9c9d8" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="44" y="227" width="16" height="11" rx="2" fill="none" stroke="#b9c9d8" stroke-width="1.4"/>
+  <polyline points="46,224 58,224" fill="none" stroke="#b9c9d8" stroke-width="1.4" stroke-linecap="round"/>
+  <circle cx="49" cy="231" r="1.3" fill="none" stroke="#b9c9d8" stroke-width="1.05"/>
+  <polyline points="47,235 49,234 51,235" fill="none" stroke="#b9c9d8" stroke-width="1.1" stroke-linecap="round"/>
+  <polyline points="54,232 57,232" fill="none" stroke="#b9c9d8" stroke-width="1.1" stroke-linecap="round"/>
+  <polygon points="44,262 50,262 58,258 58,271 50,267 44,267" fill="none" stroke="#b9c9d8" stroke-width="1.4" stroke-linejoin="round"/>
+  <polyline points="47,267 48,272 51,272 50,268" fill="none" stroke="#b9c9d8" stroke-width="1.2" stroke-linejoin="round"/>
+  <polyline points="60,262 62,261" fill="none" stroke="#b9c9d8" stroke-width="1.2" stroke-linecap="round"/>
+  <polyline points="60,267 62,268" fill="none" stroke="#b9c9d8" stroke-width="1.2" stroke-linecap="round"/>
+  <rect x="46" y="291" width="13" height="13" rx="2" fill="none" stroke="#b9c9d8" stroke-width="1.4"/>
+  <polyline points="47,295 58,295" fill="none" stroke="#b9c9d8" stroke-width="1.2"/>
+  <polygon points="52,321 54,326 60,327 56,331 57,337 52,334 47,337 48,331 44,327 50,326" fill="none" stroke="#b9c9d8" stroke-width="1.4" stroke-linejoin="round"/>
+  <rect x="38" y="349" width="244" height="30" rx="7" fill="#253b3c" stroke="#f36a63" stroke-width="2.3"/>
+  <rect x="46" y="356" width="13" height="10" rx="1.5" fill="none" stroke="#d7e1eb" stroke-width="1.4"/>
+  <polygon points="46,366 59,366 62,370 43,370" fill="none" stroke="#d7e1eb" stroke-width="1.4" stroke-linejoin="round"/>
+  <polyline points="51,368 54,368" fill="none" stroke="#d7e1eb" stroke-width="1.1" stroke-linecap="round"/>
+  <text x="69" y="205" font-size="14">Suscripciones</text>
+  <text x="69" y="238" font-size="14">Listas</text>
+  <text x="69" y="271" font-size="14">Mensajes de difusión</text>
+  <text x="69" y="304" font-size="14">Eventos</text>
+  <text x="69" y="337" font-size="14">Destacados</text>
+  <text x="69" y="369" font-size="14" font-weight="700">Dispositivos vinculados</text>
+  <polyline points="260,360 265,364 260,368" fill="none" stroke="#b9c9d8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="282" cy="352" r="10" fill="#c62828" stroke="#121a23" stroke-width="2"/>
+  <text x="282" y="357" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">2</text>
+  <rect x="31" y="403" width="258" height="43" rx="12" fill="#263441"/>
+  <circle cx="59" cy="416" r="4.3" fill="none" stroke="#d7e1eb" stroke-width="1.3"/>
+  <polyline points="57,409 53,411 51,415 52,419 55,422" fill="none" stroke="#b9c9d8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="62,423 66,420 67,416 66,412" fill="none" stroke="#b9c9d8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="63" cy="409" r="1.4" fill="#8ac4bc"/>
+  <polygon points="106,409 109,412 108,414 109,416 112,418 114,416 118,419 116,422 113,423 108,421 104,417 102,413 103,410" fill="none" stroke="#b9c9d8" stroke-width="1.5" stroke-linejoin="round"/>
+  <circle cx="158" cy="410.5" r="2" fill="#a28ae0"/>
+  <circle cx="163" cy="413" r="2" fill="#b88bd8"/>
+  <circle cx="163" cy="419" r="2" fill="#9d87db"/>
+  <circle cx="158" cy="421.5" r="2" fill="#778fe1"/>
+  <circle cx="153" cy="419" r="2" fill="#719ee0"/>
+  <circle cx="153" cy="413" r="2" fill="#8996e3"/>
+  <polyline points="209,411 215,411 219,414 219,418 217,421 217,423 214,422 210,422 208,420" fill="none" stroke="#b9c9d8" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="201,410 207,409 212,411 213,414 211,417 207,419 203,419 200,421 200,418 197,415 197,412" fill="#263441" stroke="#d7e1eb" stroke-width="1.4" stroke-linejoin="round"/>
+  <rect x="236" y="405" width="49" height="38" rx="9" fill="#314c51" stroke="#f36a63" stroke-width="2.3"/>
+  <circle cx="260" cy="416" r="7" fill="#087e75"/>
+  <polyline points="260,411 256,412 255,415 256,419 260,421 264,419 265,416 261,416 261,412" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="59" y="436" text-anchor="middle" font-size="9" fill="#d7e1eb">Novedades</text>
+  <text x="110" y="436" text-anchor="middle" font-size="9" fill="#d7e1eb">Llamadas</text>
+  <text x="158" y="436" text-anchor="middle" font-size="9" fill="#d7e1eb">Meta AI</text>
+  <text x="208" y="436" text-anchor="middle" font-size="9" fill="#d7e1eb">Chats</text>
+  <text x="260" y="436" text-anchor="middle" font-size="10" font-weight="700">Tú</text>
+  <circle cx="285" cy="404" r="10" fill="#c62828" stroke="#121a23" stroke-width="2"/>
+  <text x="285" y="409" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">1</text>
+  <rect x="125" y="451" width="70" height="3" rx="1.5" fill="#b9c9d8"/>
+</svg>

@@ -326,6 +326,10 @@ const _translations = <String, Map<String, String>>{
     'En WhatsApp, abrí el menú y tocá Dispositivos vinculados.':
         'In WhatsApp, open the menu and tap Linked devices.',
     'En WhatsApp, abrí el menú y tocá Dispositivos vinculados. Tocá Vincular un dispositivo y escaneá el QR.': 'In WhatsApp, open the menu and tap Linked devices. Tap Link a device and scan the QR code.',
+    'En WhatsApp, tocá tu perfil abajo a la derecha y elegí Dispositivos vinculados.':
+        'In WhatsApp, tap your profile in the lower-right corner, then tap Linked devices.',
+    'En WhatsApp, tocá tu perfil abajo a la derecha y elegí Dispositivos vinculados. Tocá Vincular un dispositivo y escaneá el QR.':
+        'In WhatsApp, tap your profile in the lower-right corner, then tap Linked devices. Tap Link a device and scan the QR code.',
     'Tocá Vincular un dispositivo y elegí Vincular con el número de teléfono.':
         'Tap Link a device and choose Link with phone number.',
     'Ingresá el código que muestra ARCAde.':

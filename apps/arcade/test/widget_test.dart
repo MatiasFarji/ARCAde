@@ -508,6 +508,46 @@ void main() {
     },
   );
 
+  testWidgets(
+    'muestra la guía de iPhone en iOS y permite elegirla en escritorio',
+    (tester) async {
+      const androidAsset = 'assets/whatsapp/open-linked-devices.svg';
+      const iphoneAsset = 'assets/whatsapp/open-linked-devices-iphone.svg';
+      final assets = await tester.runAsync(() async => {
+        androidAsset: await rootBundle.loadString(androidAsset),
+        iphoneAsset: await rootBundle.loadString(iphoneAsset),
+      });
+      await tester.pumpWidget(
+        DefaultAssetBundle(
+          bundle: _GuideTestAssetBundle(assets!),
+          child: MaterialApp(
+            home: WhatsAppPairingDialog(workspace: _PairingWorkspace()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Instrucciones'));
+      await tester.pumpAndSettle();
+
+      final illustration = find.byType(WhatsAppGuideImage);
+      if (defaultTargetPlatform != TargetPlatform.iOS) {
+        expect(
+          tester.widget<WhatsAppGuideImage>(illustration).asset,
+          androidAsset,
+        );
+        await tester.tap(find.text('iPhone'));
+        await tester.pumpAndSettle();
+      }
+      expect(tester.widget<WhatsAppGuideImage>(illustration).asset, iphoneAsset);
+      expect(
+        find.descendant(of: illustration, matching: find.byType(CustomPaint)),
+        findsWidgets,
+      );
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.iOS, TargetPlatform.linux}),
+  );
+
   testWidgets('ofrece consumidor final sin un catálogo de clientes', (
     tester,
   ) async {

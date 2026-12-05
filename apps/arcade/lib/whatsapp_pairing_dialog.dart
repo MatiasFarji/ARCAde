@@ -314,15 +314,23 @@ class _PairingGuide extends StatefulWidget {
 
 class _PairingGuideState extends State<_PairingGuide> {
   int _index = 0;
+  bool? _iphone;
 
   @override
   Widget build(BuildContext context) {
+    final platform = Theme.of(context).platform;
+    final iphone = _iphone ?? (platform == TargetPlatform.iOS);
+    final choosePhone =
+        platform != TargetPlatform.iOS && platform != TargetPlatform.android;
+    final openLinkedDevices = iphone
+        ? 'En WhatsApp, tocá tu perfil abajo a la derecha y elegí Dispositivos vinculados.'
+        : 'En WhatsApp, abrí el menú y tocá Dispositivos vinculados.';
     final steps = [
       (
-        'open-linked-devices.svg',
+        iphone ? 'open-linked-devices-iphone.svg' : 'open-linked-devices.svg',
         widget.byPhone
-            ? 'En WhatsApp, abrí el menú y tocá Dispositivos vinculados.'
-            : 'En WhatsApp, abrí el menú y tocá Dispositivos vinculados. Tocá Vincular un dispositivo y escaneá el QR.',
+            ? openLinkedDevices
+            : '$openLinkedDevices Tocá Vincular un dispositivo y escaneá el QR.',
       ),
       if (widget.byPhone) ...const [
         (
@@ -356,6 +364,18 @@ class _PairingGuideState extends State<_PairingGuide> {
               ),
             ],
           ),
+        if (choosePhone && _index == 0) ...[
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: false, label: Text('Android')),
+              ButtonSegment(value: true, label: Text('iPhone')),
+            ],
+            selected: {iphone},
+            onSelectionChanged: (value) =>
+                setState(() => _iphone = value.single),
+          ),
+          const SizedBox(height: 8),
+        ],
         UiText(label),
         const SizedBox(height: 6),
         WhatsAppGuideImage(asset: 'assets/whatsapp/$asset'),
