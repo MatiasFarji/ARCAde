@@ -885,17 +885,26 @@ void main() {
   );
 
   testWidgets(
-    'preselecciona clientes y copia celdas por grupo o a todo el lote',
+    'selecciona clientes y copia celdas por grupo o a todo el lote',
     (tester) async {
       tester.view.physicalSize = const Size(1200, 850);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final workspace = _TestBulkWorkspace()..sender = 'sender@example.com';
+      final workspace = _TestBulkWorkspace()
+        ..sender = 'sender@example.com'
+        ..missingVatTaxId = '20100000017'
+        ..billingHints = const BillingStatistics(
+          customers: {'20100000017': 5, 'b': 4, 'c': 3, 'd': 1},
+          products: {
+            '20100000017': {'id:1': 5},
+          },
+        );
       for (final client in [
         const Client(
           id: 'a',
           name: 'Alicia',
+          taxId: '20100000017',
           email: 'alicia@example.com',
           address: 'Calle Uno 123',
           group: ['Grupo A'],
@@ -924,19 +933,18 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Facturación masiva'));
       await tester.pumpAndSettle();
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Cantidad de clientes a facturar'),
-        '3',
-      );
       await tester.tap(find.text('Seleccionar clientes'));
       await tester.pumpAndSettle();
       bool checked(String name) => tester
           .widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, name))
           .value!;
-      expect(checked('Alicia'), isTrue);
-      expect(checked('Bruno'), isTrue);
-      expect(checked('Carla'), isTrue);
-      expect(checked('Damián'), isFalse);
+      for (final name in ['Alicia', 'Bruno', 'Carla', 'Damián']) {
+        expect(checked(name), isFalse);
+      }
+      for (final name in ['Alicia', 'Bruno', 'Carla']) {
+        await tester.tap(find.widgetWithText(CheckboxListTile, name));
+      }
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Continuar'));
       await tester.pumpAndSettle();
       expect(find.text('Grupo A'), findsOneWidget);
@@ -1021,7 +1029,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final issue = find.text('Revisar y facturar lote');
+      final issue = find.text('Previsualizar');
       bool hasPeriod(String client, String selector, String label) => find
           .descendant(of: cell(client, selector), matching: find.text(label))
           .evaluate()
@@ -1074,15 +1082,47 @@ void main() {
         await tester.ensureVisible(issue);
         await tester.tap(issue);
         await tester.pumpAndSettle();
+        expect(find.text('Revisar IVA del lote'), findsOneWidget);
+        expect(
+          find.text('No se pudo determinar el IVA de prueba.'),
+          findsOneWidget,
+        );
+        await tester.tap(find.byType(DropdownButtonFormField<int>));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Monotributo de prueba').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Continuar'));
+        await tester.pumpAndSettle();
       }
 
       await reviewBatch();
       final dialog = find.byType(AlertDialog);
-      expect(find.textContaining('Alicia ·'), findsOneWidget);
-      expect(find.textContaining('Bruno ·'), findsOneWidget);
-      expect(find.textContaining('Carla ·'), findsOneWidget);
-      expect(find.text('Calle Uno 123'), findsOneWidget);
-      expect(find.text('Consumidor Final'), findsNWidgets(3));
+      Finder inPreview(String label) =>
+          find.descendant(of: dialog, matching: find.text(label));
+      for (final name in ['Alicia', 'Bruno', 'Carla']) {
+        expect(inPreview(name), findsOneWidget);
+      }
+      for (final label in [
+        'Cantidad',
+        'Descripción',
+        'Precio unitario',
+        'Subtotal',
+        'Total',
+      ]) {
+        expect(inPreview(label), findsNWidgets(3));
+      }
+      for (final label in [
+        'Calle Uno 123',
+        '20100000017',
+        'Cheque',
+        'Servicios',
+        'Fecha de emisión',
+        'Consumidor Final',
+        'No se pudo determinar el IVA de prueba.',
+      ]) {
+        expect(inPreview(label), findsNothing);
+      }
+      expect(find.textContaining('Punto de venta ARCAde ·'), findsNothing);
       expect(find.text('Confirmar lote en producción'), findsOneWidget);
       expect(
         find.descendant(of: dialog, matching: find.byType(TextField)),
@@ -1104,7 +1144,7 @@ void main() {
       expect(workspace.batchDetails, isEmpty);
 
       await reviewBatch();
-      await tester.tap(find.text('Confirmar y solicitar CAE'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirmar'));
       await tester.pumpAndSettle();
       expect(find.text('Enviar comprobantes por email'), findsOneWidget);
       expect(find.text('alicia@example.com'), findsOneWidget);
@@ -1117,7 +1157,8 @@ void main() {
         'bruno@example.com',
       ]);
       expect(find.byType(AlertDialog), findsNothing);
-      expect(find.text('Autorizado'), findsNWidgets(3));
+      expect(find.byType(BulkBilling), findsNothing);
+      expect(find.byType(InvoiceSearch), findsOneWidget);
       final issueDate = billingIssueDate();
       expect(workspace.batchDetails.map((details) => details.concept), [
         2,
@@ -1125,9 +1166,9 @@ void main() {
         3,
       ]);
       expect(workspace.batchDetails.first.receiverAddress, 'Calle Uno 123');
+      expect(workspace.batchDetails.map((details) => details.vatId), [6, 5, 5]);
       for (final details in workspace.batchDetails) {
         expect(details.saleTerms, 'Cheque');
-        expect(details.vatId, 5);
         expect(details.period, (
           start: BillingPeriodSelection.format(
             DateTime(issueDate.year, issueDate.month - 1),
@@ -1144,6 +1185,127 @@ void main() {
       TargetPlatform.linux,
     }),
   );
+
+  for (final (demo, pendingPublication) in [
+    (false, false),
+    (true, false),
+    (false, true),
+  ]) {
+    testWidgets(
+      'reintenta el lote sin duplicar (demo: $demo, guardado pendiente: $pendingPublication)',
+      (tester) async {
+        tester.view.physicalSize = const Size(1200, 850);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final workspace = _TestBulkWorkspace();
+        await workspace.addClient(const Client(id: 'a', name: 'Alicia'));
+        await workspace.addClient(const Client(id: 'b', name: 'Bruno'));
+        await workspace.addProduct(
+          'Producto de prueba',
+          Money.tryParse('100')!,
+          'P1',
+        );
+
+        await tester.pumpWidget(
+          ArcadeApp(
+            repository: workspace,
+            workspace: workspace,
+            demoMode: demo,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final previouslyIssued = workspace.batchDetails.length;
+        await tester.tap(find.byTooltip('Más opciones'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Facturación masiva'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Seleccionar clientes'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(CheckboxListTile, 'Alicia'));
+        await tester.tap(find.widgetWithText(CheckboxListTile, 'Bruno'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Continuar'));
+        await tester.pumpAndSettle();
+        final item = find.text('Producto de prueba').first;
+        await tester.tap(item);
+        await tester.tap(item);
+        await tester.pumpAndSettle(const Duration(milliseconds: 350));
+
+        final review = find.text('Previsualizar');
+        final confirm = find.widgetWithText(
+          FilledButton,
+          demo ? 'Simular emisión' : 'Confirmar',
+        );
+        Future<void> openReview() async {
+          await tester.ensureVisible(review);
+          await tester.tap(review);
+          await tester.pumpAndSettle();
+          expect(
+            find.text(
+              demo
+                  ? 'Confirmar lote de demostración'
+                  : 'Confirmar lote en producción',
+            ),
+            findsOneWidget,
+          );
+        }
+
+        await openReview();
+        await tester.tap(find.text('Volver'));
+        await tester.pumpAndSettle();
+        expect(workspace.batchDetails, hasLength(previouslyIssued));
+
+        if (pendingPublication) {
+          workspace.pendingNextCustomer = 'Alicia';
+        } else {
+          workspace.failNextCustomer = 'Bruno';
+        }
+        await openReview();
+        await tester.tap(confirm);
+        await tester.pumpAndSettle();
+        expect(workspace.batchCustomers.skip(previouslyIssued), ['Alicia']);
+        expect(find.byType(BulkBilling), findsOneWidget);
+        expect(
+          find.text(pendingPublication ? 'Guardado pendiente' : 'Autorizado'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            pendingPublication
+                ? 'Guardado de prueba pendiente.'
+                : 'Emisión de prueba interrumpida.',
+          ),
+          findsOneWidget,
+        );
+
+        await openReview();
+        final preview = find.byType(AlertDialog);
+        expect(
+          find.descendant(of: preview, matching: find.text('Alicia')),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: preview, matching: find.text('Bruno')),
+          findsOneWidget,
+        );
+        await tester.tap(confirm);
+        await tester.pumpAndSettle();
+
+        expect(workspace.batchCustomers.skip(previouslyIssued), [
+          'Alicia',
+          'Bruno',
+        ]);
+        expect(find.byType(BulkBilling), findsNothing);
+        expect(find.textContaining('Alicia · Factura C'), findsOneWidget);
+        expect(find.textContaining('Bruno · Factura C'), findsOneWidget);
+        expect(
+          find.text(demo ? 'Lote de demostración emitido.' : 'Lote emitido.'),
+          findsOneWidget,
+        );
+      },
+    );
+  }
 
   testWidgets('usa el idioma guardado y confirma la preferencia de precios', (
     tester,
@@ -2948,13 +3110,17 @@ final class _TestWorkspace implements Workspace {
       credited[reference] =
           (credited[reference] ?? BigInt.zero) + draft.subtotal.cents;
     }
+    final documentType = draft.creditNoteFor == null ? 11 : 13;
+    final number = _issuedInvoices
+        .where((invoice) => invoice.id.documentType == documentType)
+        .length + 1;
     _issuedInvoices.add(
       IssuedInvoice(
         id: FiscalRequestId(
           issuer: '20100000017',
           pointOfSale: 6,
-          documentType: draft.creditNoteFor == null ? 11 : 13,
-          number: 1,
+          documentType: documentType,
+          number: number,
         ),
         cae: '12345678901234',
         customer: draft.client.name,
@@ -3254,6 +3420,30 @@ final class _TestBulkWorkspace extends _TestConfigurationWorkspace
   }
 
   final batchDetails = <InvoiceCDetails>[];
+  final batchCustomers = <String>[];
+  String? failNextCustomer;
+  String? pendingNextCustomer;
+  String? missingVatTaxId;
+
+  @override
+  Future<ReceiverVatSelection> invoiceCVat(
+    String? taxId, {
+    CreditNoteReference? creditNoteFor,
+  }) async {
+    if (missingVatTaxId != null && taxId == missingVatTaxId) {
+      return (
+        options: [
+          (id: 5, label: 'Consumidor Final'),
+          (id: 6, label: 'Monotributo de prueba'),
+        ],
+        detected: null,
+        suggested: (id: 5, label: 'Consumidor Final'),
+        manualSelectionReason: 'No se pudo determinar el IVA de prueba.',
+        originalRate: null,
+      );
+    }
+    return super.invoiceCVat(taxId, creditNoteFor: creditNoteFor);
+  }
 
   @override
   Future<InvoiceIssueResult> issueInvoiceC(
@@ -3261,12 +3451,21 @@ final class _TestBulkWorkspace extends _TestConfigurationWorkspace
     InvoiceCDetails details, {
     int? monthOffset,
   }) async {
+    if (draft.client.name == failNextCustomer) {
+      failNextCustomer = null;
+      throw const WorkspaceFailure('Emisión de prueba interrumpida.');
+    }
     final result = await super.issueInvoiceC(
       draft,
       details,
       monthOffset: monthOffset,
     );
     batchDetails.add(details);
+    batchCustomers.add(draft.client.name);
+    if (draft.client.name == pendingNextCustomer) {
+      pendingNextCustomer = null;
+      return (message: 'Guardado de prueba pendiente.', invoice: null);
+    }
     return result;
   }
 

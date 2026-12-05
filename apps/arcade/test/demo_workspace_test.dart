@@ -3,9 +3,11 @@ library;
 
 import 'dart:io';
 
+import 'package:arca_client/arca_client.dart';
 import 'package:arcade/demo/demo_identity.dart';
 import 'package:arcade/demo/demo_examples.dart';
 import 'package:arcade/google/google_workspace.dart';
+import 'package:arcade/invoice_export.dart';
 import 'package:arcade/invoice_index.dart';
 import 'package:arcade/platforms/linux/certificate_crypto.dart';
 import 'package:arcade/storage/json_backup.dart';
@@ -141,14 +143,42 @@ void main() {
         email: 'client@example.invalid',
       );
       await app.addClient(client);
+      await app.addProduct('Servicio provisional', Money.tryParse('100')!, 'P1');
+      final originalProduct = (await app.products()).single;
+      await app.updateProduct(
+        Product(
+          id: originalProduct.id,
+          description: 'Servicio de prueba',
+          unitPrice: Money.tryParse('125')!,
+          sku: originalProduct.sku,
+        ),
+      );
+      final product = (await app.products()).single;
+      expect(product.description, 'Servicio de prueba');
+      expect(product.unitPrice.cents, BigInt.from(12500));
       final draft = InvoiceDraft(
         client: client,
-        description: 'Servicio de prueba',
+        description: product.description,
         quantity: Quantity.tryParse('1')!,
-        unitPrice: Money.tryParse('100')!,
+        unitPrice: product.unitPrice,
+        productId: product.id,
+        sku: product.sku,
       );
       await app.save(draft);
-      expect(await app.list(), hasLength(1));
+      final saved = (await app.list()).single;
+      await app.replace(
+        saved,
+        InvoiceDraft(
+          client: client,
+          description: product.description,
+          quantity: Quantity.tryParse('2')!,
+          unitPrice: product.unitPrice,
+          productId: product.id,
+          sku: product.sku,
+        ),
+      );
+      final edited = (await app.list()).single;
+      expect(edited.subtotal.cents, BigInt.from(25000));
       final details = (
         vatId: 1,
         vatRate: null,
@@ -168,10 +198,21 @@ void main() {
         receiverAddress: receiver.address ?? '',
         saleTerms: 'Contado',
       );
-      final invoice = (await app.issueInvoiceC(draft, details)).invoice!;
+      final invoice = (await app.issueInvoiceC(edited, details)).invoice!;
       expect(invoice.id.number, 1);
       expect(invoice.id.documentType, 11);
       expect((await app.invoicePdf(invoice)).length, greaterThan(100));
+      final csv = invoiceExportText(
+        InvoiceExportFormat.csv,
+        const InvoiceExportTemplate(),
+        [invoice],
+      ).join();
+      expect(csv, contains(receiver.name));
+      expect(csv, contains('250.00'));
+      await expectLater(
+        app.sendInvoiceEmail(invoice, address: client.email!),
+        throwsA(isA<WorkspaceFailure>()),
+      );
       final prepared = await app.prepareCreditNote(invoice);
       expect(prepared.details.concept, 2);
       expect(prepared.details.period?.start, '20250801');
@@ -242,6 +283,34 @@ void main() {
       );
       expect(await app.arcadeBillingPoint(), 2);
       expect(await app.invoicesRequireVat(), true);
+      final generalClient = Client(
+        id: 'general-client',
+        name: 'Cliente de prueba de régimen general',
+        taxId: cuit,
+      );
+      await app.addClient(generalClient);
+      for (final (vatId, documentType) in [(1, 1), (5, 6)]) {
+        final invoice = (await app.issueInvoiceC(
+          InvoiceDraft(
+            client: generalClient,
+            description: 'Producto de prueba',
+            quantity: Quantity.tryParse('1')!,
+            unitPrice: Money.tryParse('100')!,
+          ),
+          (
+            vatId: vatId,
+            vatRate: InvoiceVatRate.standard,
+            concept: 1,
+            issuedOn: details.issuedOn,
+            period: null,
+            receiverAddress: '',
+            saleTerms: 'Contado',
+          ),
+        )).invoice!;
+        expect(invoice.id.documentType, documentType);
+        expect(invoice.total.cents, BigInt.from(12100));
+        expect((await app.invoicePdf(invoice)).length, greaterThan(100));
+      }
       expect(
         await app.driveInventory(),
         contains((path: '/demo', folder: true)),

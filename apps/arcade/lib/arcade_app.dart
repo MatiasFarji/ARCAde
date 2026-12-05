@@ -4931,7 +4931,7 @@ class _WorkspaceState extends State<_Workspace> {
 
   Future<void> _issueBulk(
     List<BulkInvoice> invoices,
-    void Function(int index, String result) onIssued,
+    void Function(int index, InvoiceIssueResult result) onIssued,
   ) async {
     final workspace = widget.workspace;
     if (workspace == null ||
@@ -4942,85 +4942,105 @@ class _WorkspaceState extends State<_Workspace> {
       return;
     _bulkIssuing = true;
     var issued = 0;
+    String? pendingPublication;
     final emailable = <IssuedInvoice>[];
     try {
       await _syncJob;
       if (!mounted) return;
-      final point = await workspace.arcadeBillingPoint();
+      await workspace.arcadeBillingPoint();
       final requiresVat = await workspace.invoicesRequireVat();
       if (!mounted) return;
       final prepared =
           <
             ({
               BulkInvoice invoice,
-              InvoiceCDetails details,
-              String vatLabel,
-              String? vatReason,
+              String address,
+              ReceiverVatSelection vat,
+              bool reviewVat,
             })
           >[];
+      final vatIds = <int?>[];
       for (final invoice in invoices) {
         final client = invoice.draft.client;
         final receiver = await workspace.invoiceReceiverDetails(client);
         final vat = await workspace.invoiceCVat(client.taxId);
         if (!mounted) return;
-        final selected =
+        final hasDocument = client.taxId?.trim().isNotEmpty == true;
+        final initialVat =
             vat.detected ??
             vat.suggested ??
-            (client.taxId?.trim().isNotEmpty != true
+            (!hasDocument
                 ? vat.options.where((option) => option.id == 5).firstOrNull
                 : null);
-        if (selected == null) {
-          _notice(
-            '${client.name} · ${vat.manualSelectionReason ?? 'No se pudo determinar el IVA del receptor.'}',
-          );
-          return;
-        }
+        vatIds.add(initialVat?.id);
         prepared.add((
           invoice: invoice,
-          details: (
-            vatId: selected.id,
-            vatRate: null,
-            concept: invoice.dates.concept,
-            issuedOn: BillingPeriodSelection.format(invoice.dates.issuedOn),
-            period: invoice.dates.period,
-            receiverAddress: receiver.address,
-            saleTerms: invoice.saleTerms,
-          ),
-          vatLabel: selected.label,
-          vatReason: vat.manualSelectionReason,
+          address: receiver.address,
+          vat: vat,
+          reviewVat: initialVat == null || (hasDocument && vat.detected == null),
         ));
       }
+
       final rates = List<InvoiceVatRate?>.filled(prepared.length, null);
-      if (requiresVat) {
+      if (requiresVat || prepared.any((row) => row.reviewVat)) {
         final selected = await showDialog<bool>(
           context: context,
           builder: (context) => StatefulBuilder(
             builder: (context, update) => AlertDialog(
-              title: const UiText('Alícuota de IVA'),
+              title: const UiText('Revisar IVA del lote'),
               scrollable: true,
               content: SizedBox(
                 width: 520,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 12,
                   children: [
-                    for (final (index, row) in prepared.indexed) ...[
-                      Text(row.invoice.draft.client.name),
-                      InvoiceVatRateField(
-                        onChanged: (rate) => update(() => rates[index] = rate),
-                      ),
-                      const SizedBox(height: 12),
-                    ],
+                    for (final (index, row) in prepared.indexed)
+                      if (row.reviewVat || requiresVat) ...[
+                        Text(
+                          row.invoice.draft.client.name,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        if (row.reviewVat) ...[
+                          if (row.vat.manualSelectionReason case final reason?)
+                            UiText(reason),
+                          DropdownButtonFormField<int>(
+                            initialValue: vatIds[index],
+                            isExpanded: true,
+                            isDense: false,
+                            itemHeight: null,
+                            decoration: const InputDecoration(
+                              label: UiText('IVA del receptor'),
+                            ),
+                            items: [
+                              for (final option in row.vat.options)
+                                DropdownMenuItem(
+                                  value: option.id,
+                                  child: UiText(option.label, softWrap: true),
+                                ),
+                            ],
+                            onChanged: (id) => update(() => vatIds[index] = id),
+                          ),
+                        ],
+                        if (requiresVat)
+                          InvoiceVatRateField(
+                            onChanged: (rate) =>
+                                update(() => rates[index] = rate),
+                          ),
+                      ],
                   ],
                 ),
               ),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: () => Navigator.pop(context, false),
                   child: const UiText('Volver'),
                 ),
                 FilledButton(
-                  onPressed: rates.contains(null)
+                  onPressed:
+                      vatIds.contains(null) ||
+                          (requiresVat && rates.contains(null))
                       ? null
                       : () => Navigator.pop(context, true),
                   child: const UiText('Continuar'),
@@ -5031,69 +5051,48 @@ class _WorkspaceState extends State<_Workspace> {
         );
         if (!mounted || selected != true) return;
       }
+      final totals = <Money>[];
       for (final (index, row) in prepared.indexed) {
         final draft = row.invoice.draft;
-        if (draft.client.taxId?.trim().isNotEmpty == true) continue;
         final total =
             rates[index]?.amounts(draft, inclusive: _priceIncludesVat).total ??
             draft.subtotal;
-        if (consumerFinalRequiresIdentification(total)) {
+        if (draft.client.taxId?.trim().isNotEmpty != true &&
+            consumerFinalRequiresIdentification(total)) {
           _notice(finalConsumerIdentificationMessage);
           return;
         }
+        totals.add(total);
       }
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const UiText('Confirmar lote en producción'),
+          title: UiText(
+            widget.demoMode
+                ? 'Confirmar lote de demostración'
+                : 'Confirmar lote en producción',
+            textAlign: TextAlign.center,
+          ),
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
           scrollable: true,
           content: SizedBox(
             width: 520,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                UiText(
-                  'Punto de venta ARCAde · ${point.toString().padLeft(5, '0')}',
-                ),
                 for (final (index, row) in prepared.indexed) ...[
-                  const Divider(),
-                  CopyableText(
-                    child: Text(
-                      '${row.invoice.draft.client.name} · ${(rates[index]?.amounts(row.invoice.draft, inclusive: _priceIncludesVat).total ?? row.invoice.draft.subtotal).display}',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
+                  if (index > 0) const Divider(height: 32),
+                  InvoicePreview(
+                    draft: row.invoice.draft,
+                    documentType: !requiresVat
+                        ? 11
+                        : regularInvoiceClass(vatIds[index]!) == 'A'
+                        ? 1
+                        : 6,
+                    vatRate: rates[index],
+                    priceIncludesVat: _priceIncludesVat,
+                    total: totals[index],
                   ),
-                  if (row.invoice.draft.client.taxId case final taxId?)
-                    CopyableText(child: Text(taxId)),
-                  if (row.details.receiverAddress.isNotEmpty)
-                    CopyableText(child: Text(row.details.receiverAddress)),
-                  if (requiresVat)
-                    UiText(
-                      invoiceIssueLabel(
-                        regularInvoiceClass(row.details.vatId) == 'A' ? 1 : 6,
-                      ),
-                    ),
-                  UiText(row.vatLabel),
-                  if (row.vatReason case final reason?)
-                    CopyableText(child: UiText(reason)),
-                  UiText(row.details.saleTerms),
-                  UiText(switch (row.details.concept) {
-                    2 => 'Servicios',
-                    3 => 'Productos y servicios',
-                    _ => 'Productos',
-                  }),
-                  _bulkReviewDate('Fecha de emisión', row.details.issuedOn),
-                  if (row.details.period case final period?) ...[
-                    _bulkReviewDate('Desde', period.start),
-                    _bulkReviewDate('Hasta', period.end),
-                    _bulkReviewDate('Vencimiento de pago', period.paymentDue),
-                  ],
-                  for (final item in row.invoice.draft.items)
-                    CopyableText(
-                      child: Text(
-                        '${bulkQuantityLabel(item.quantity)} × ${item.description} · ${item.unitPrice.display}',
-                      ),
-                    ),
                 ],
               ],
             ),
@@ -5105,26 +5104,32 @@ class _WorkspaceState extends State<_Workspace> {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const UiText('Confirmar y solicitar CAE'),
+              child: UiText(widget.demoMode ? 'Simular emisión' : 'Confirmar'),
             ),
           ],
         ),
       );
       if (!mounted || confirmed != true) return;
+      ScaffoldMessenger.of(context).clearSnackBars();
       for (final (index, row) in prepared.indexed) {
         final result = await workspace.issueInvoiceC(row.invoice.draft, (
-          vatId: row.details.vatId,
+          vatId: vatIds[index]!,
           vatRate: rates[index],
-          concept: row.details.concept,
-          issuedOn: row.details.issuedOn,
-          period: row.details.period,
-          receiverAddress: row.details.receiverAddress,
-          saleTerms: row.details.saleTerms,
+          concept: row.invoice.dates.concept,
+          issuedOn: BillingPeriodSelection.format(row.invoice.dates.issuedOn),
+          period: row.invoice.dates.period,
+          receiverAddress: row.address,
+          saleTerms: row.invoice.saleTerms,
         ), monthOffset: row.invoice.dates.monthlyOffset);
         if (!mounted) break;
-        onIssued(index, result.message);
-        if (result.invoice case final invoice?) emailable.add(invoice);
+        onIssued(index, result);
         issued++;
+        if (result.invoice case final invoice?) {
+          emailable.add(invoice);
+        } else {
+          pendingPublication = result.message;
+          break;
+        }
       }
     } on WorkspaceFailure catch (error) {
       if (mounted) _notice(error.message);
@@ -5141,23 +5146,26 @@ class _WorkspaceState extends State<_Workspace> {
     } finally {
       _bulkIssuing = false;
       if (mounted && issued > 0) {
-        setState(_reloadLocal);
+        final completed = issued == invoices.length;
+        if (completed) {
+          _openIssuedInvoices(workspace);
+        } else {
+          setState(_reloadLocal);
+        }
+        if (pendingPublication != null) {
+          _notice(pendingPublication);
+        } else if (completed) {
+          _notice(
+            widget.demoMode
+                ? 'Lote de demostración emitido.'
+                : 'Lote emitido.',
+          );
+        }
         await _offerInvoiceDelivery(emailable);
         if (mounted) unawaited(_syncNow());
       }
     }
   }
-
-  Widget _bulkReviewDate(String label, String date) => Row(
-    children: [
-      UiText(label),
-      CopyableText(
-        child: Text(
-          ' · ${date.substring(6)}/${date.substring(4, 6)}/${date.substring(0, 4)}',
-        ),
-      ),
-    ],
-  );
 
   Future<void> _billDraft(InvoiceDraft draft) async {
     final workspace = widget.workspace;
@@ -5171,21 +5179,25 @@ class _WorkspaceState extends State<_Workspace> {
     }
   }
 
-  Future<void> _showIssuedInvoice(InvoiceIssueResult result) async {
+  void _openIssuedInvoices(Workspace? workspace) {
     setState(() {
       _reloadLocal();
       _section = _Section.invoices;
-    });
-    _notice(result.message);
-    final workspace = widget.workspace;
-    if (workspace != null) {
-      setState(() {
+      _showMoreSections = false;
+      _invoiceSelection = null;
+      _bulkGuideHasClients = false;
+      if (workspace != null) {
         _issued = _track(workspace.cachedInvoices());
         _credits = _track(workspace.creditBalances());
-      });
-    } else {
-      _refreshIssued();
-    }
+      }
+    });
+    if (workspace == null) _refreshIssued();
+  }
+
+  Future<void> _showIssuedInvoice(InvoiceIssueResult result) async {
+    final workspace = widget.workspace;
+    _openIssuedInvoices(workspace);
+    _notice(result.message);
     if (result.invoice case final invoice?) {
       await _offerInvoiceDelivery([invoice], individual: true);
     }

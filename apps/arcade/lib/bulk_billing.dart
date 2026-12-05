@@ -55,7 +55,7 @@ typedef BulkInvoice = ({
 
 typedef BulkIssue = Future<void> Function(
   List<BulkInvoice> invoices,
-  void Function(int index, String result) onIssued,
+  void Function(int index, InvoiceIssueResult result) onIssued,
 );
 
 class BulkBilling extends StatefulWidget {
@@ -85,7 +85,6 @@ class BulkBilling extends StatefulWidget {
 }
 
 class _BulkBillingState extends State<BulkBilling> {
-  final _count = TextEditingController();
   final _tableScroll = ScrollController();
   late final _catalog = _loadCatalog();
   BillingStatistics _statistics = const BillingStatistics();
@@ -97,7 +96,6 @@ class _BulkBillingState extends State<BulkBilling> {
   bool _working = false;
   final _issuedOn = billingIssueDate();
   bool _selecting = false;
-  String? _countError;
 
   Future<(List<Client>, List<Product>)> _loadCatalog() async {
     if (widget.loadCachedCatalog case final load?) return load();
@@ -117,7 +115,6 @@ class _BulkBillingState extends State<BulkBilling> {
   @override
   void dispose() {
     _tapTimer?.cancel();
-    _count.dispose();
     _tableScroll.dispose();
     super.dispose();
   }
@@ -147,11 +144,6 @@ class _BulkBillingState extends State<BulkBilling> {
     List<Client> clients,
     List<Product> products,
   ) async {
-    final requested = int.tryParse(_count.text);
-    if (requested == null || requested < 1 || requested > clients.length) {
-      setState(() => _countError = 'Ingresá una cantidad válida de clientes.');
-      return;
-    }
     if (_rows.any((row) => row.result != null)) {
       final reset = await showDialog<bool>(
         context: context,
@@ -174,10 +166,7 @@ class _BulkBillingState extends State<BulkBilling> {
       );
       if (reset != true || !mounted) return;
     }
-    setState(() {
-      _selecting = true;
-      _countError = null;
-    });
+    setState(() => _selecting = true);
     try {
       await _statisticsReady;
       if (!mounted) return;
@@ -201,14 +190,13 @@ class _BulkBillingState extends State<BulkBilling> {
       final chosen = await showDialog<Set<String>>(
         context: context,
         builder: (_) => _BulkClientDialog(
-          count: requested,
           customers: ranked,
-          selected:
-              existing.isNotEmpty && !_rows.any((row) => row.result != null)
-              ? existing.keys.take(requested).toSet()
-              : widget.statisticsEnabled
-              ? ranked.take(requested).map((client) => client.id).toSet()
-              : {},
+          selected: _rows.any((row) => row.result != null)
+              ? {}
+              : ranked
+                    .where((client) => existing.containsKey(client.id))
+                    .map((client) => client.id)
+                    .toSet(),
         ),
       );
       if (chosen == null || !mounted) return;
@@ -562,23 +550,6 @@ class _BulkBillingState extends State<BulkBilling> {
               child: Column(
                 children: [
                   if (clients.isNotEmpty) ...[
-                    TextField(
-                      controller: _count,
-                      enabled: !_working && !_selecting,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      decoration: InputDecoration(
-                        label: const UiText('Cantidad de clientes a facturar'),
-                        error: _countError == null
-                            ? null
-                            : UiText(_countError!),
-                      ),
-                      onSubmitted: (_) {
-                        if (!_working && !_selecting)
-                          _selectClients(clients, products);
-                      },
-                    ),
-                    const SizedBox(height: 10),
                     FilledButton.tonal(
                       onPressed: _working || _selecting
                           ? null
@@ -779,7 +750,12 @@ class _BulkBillingState extends State<BulkBilling> {
                               Expanded(
                                 flex: 2,
                                 child: UiText(
-                                  row.result != null ? 'Autorizado' : row.total,
+                                  switch (row.result) {
+                                    null => row.total,
+                                    (invoice: null, message: _) =>
+                                      'Guardado pendiente',
+                                    _ => 'Autorizado',
+                                  },
                                 ),
                               ),
                             ]),
@@ -863,9 +839,7 @@ class _BulkBillingState extends State<BulkBilling> {
                         )
                     ? null
                     : _issue,
-                child: UiText(
-                  _working ? 'Procesando…' : 'Revisar y facturar lote',
-                ),
+                child: UiText(_working ? 'Procesando…' : 'Previsualizar'),
               ),
             ),
           ],
@@ -969,7 +943,7 @@ class _BillingRow {
   BillingPeriodSelection dates;
   String saleTerms = invoiceSaleTerms.first;
   List<InvoiceItem> items = [];
-  String? result;
+  InvoiceIssueResult? result;
   String get total => items
       .fold(Money.tryParse('0')!, (total, item) => total + item.subtotal)
       .display;
@@ -994,11 +968,9 @@ String bulkQuantityLabel(Quantity value) {
 
 class _BulkClientDialog extends StatefulWidget {
   const _BulkClientDialog({
-    required this.count,
     required this.customers,
     required this.selected,
   });
-  final int count;
   final List<Client> customers;
   final Set<String> selected;
 
@@ -1037,7 +1009,6 @@ class _BulkClientDialogState extends State<_BulkClientDialog> {
               onChanged: (value) => setState(() => _query = value),
             ),
             const SizedBox(height: 10),
-            Text('${_selected.length} / ${widget.count}'),
             for (final clients in groups.values) ...[
               Align(
                 alignment: Alignment.centerLeft,
@@ -1048,17 +1019,13 @@ class _BulkClientDialogState extends State<_BulkClientDialog> {
                   value: _selected.contains(client.id),
                   title: Text(client.name),
                   subtitle: Text(client.taxId ?? ''),
-                  onChanged:
-                      !_selected.contains(client.id) &&
-                          _selected.length == widget.count
-                      ? null
-                      : (active) => setState(() {
-                          if (active == true) {
-                            _selected.add(client.id);
-                          } else {
-                            _selected.remove(client.id);
-                          }
-                        }),
+                  onChanged: (active) => setState(() {
+                    if (active == true) {
+                      _selected.add(client.id);
+                    } else {
+                      _selected.remove(client.id);
+                    }
+                  }),
                 ),
             ],
           ],
@@ -1070,7 +1037,7 @@ class _BulkClientDialogState extends State<_BulkClientDialog> {
           child: const UiText('Cancelar'),
         ),
         FilledButton(
-          onPressed: _selected.length == widget.count
+          onPressed: _selected.isNotEmpty
               ? () => Navigator.pop(context, _selected)
               : null,
           child: const UiText('Continuar'),

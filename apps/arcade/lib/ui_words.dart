@@ -383,14 +383,16 @@ const _translations = <String, Map<String, String>>{
     'Mes actual': 'Current month',
     'Mes siguiente': 'Next month',
     'Confirmar lote en producción': 'Confirm production batch',
+    'Confirmar lote de demostración': 'Confirm demo batch',
+    'Lote de demostración emitido.': 'Demo batch issued.',
+    'Lote emitido.': 'Batch issued.',
+    'Guardado pendiente': 'Save pending',
     'No se pudo determinar el IVA del receptor.':
         'Could not determine the recipient VAT status.',
     'Facturación masiva': 'Bulk invoicing',
     'Utilizar estadísticas para optimizar el uso':
         'Use statistics to optimize billing',
     'Sugiere clientes y productos usando el historial de facturación de este perfil.': 'Suggest customers and products based on this profile’s invoice history.',
-    'Ingresá una cantidad válida de clientes.': 'Enter a valid customer count.',
-    'Cantidad de clientes a facturar': 'Number of customers to invoice',
     'Seleccionar clientes': 'Select customers',
     'Buscar por nombre, CUIT/CUIL o grupo':
         'Search by name, CUIT/CUIL or group',
@@ -401,7 +403,7 @@ const _translations = <String, Map<String, String>>{
     'Los comprobantes ya autorizados siguen en Comprobantes.':
         'Authorized documents are still available under Invoices.',
     'Un toque edita. Dos copian a las filas siguientes del grupo. Tres copian a todas las filas siguientes.': 'Tap once to edit. Tap twice to copy to later rows in the group. Tap three times to copy to all later rows.',
-    'Revisar y facturar lote': 'Review and issue batch',
+    'Revisar IVA del lote': 'Review batch VAT',
 
     'En comprobantes C, el precio ingresado es final y el IVA no se discrimina.': 'For type C invoices and credit notes, the price entered is final and VAT is not itemized.',
     'Preferencia del catálogo. En comprobantes C se usa el precio final ingresado.': 'Catalog preference. Type C invoices and credit notes use the final price entered.',
@@ -760,7 +762,6 @@ const _translations = <String, Map<String, String>>{
         "The billing period must end on or after its start date.",
     "El vencimiento debe ser igual o posterior a la emisión.":
         "The payment due date must be on or after the issue date.",
-    "Confirmar y solicitar CAE": "Confirm and request CAE",
     "Clave fiscal": "Tax password",
     "Nombre o razón social": "Name or registered business name",
     "Domicilio": "Address",
