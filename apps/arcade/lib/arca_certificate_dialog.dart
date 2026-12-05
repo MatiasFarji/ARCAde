@@ -40,7 +40,7 @@ class _ArcaCertificateDialogState<T extends Object>
   bool get _hasExistingCertificate => widget.existingCuit != null;
   final _password = TextEditingController();
   bool _busy = false;
-  bool _backupToDrive = true;
+  bool _backupToDrive = false;
   late final _progress = ArcaRequestProgress(
     widget.description != null
         ? 8

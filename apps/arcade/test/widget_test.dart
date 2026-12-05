@@ -472,6 +472,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Tu número de WhatsApp'), findsOneWidget);
+      expect(
+        tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+        isFalse,
+      );
       expect(find.text('+54'), findsOneWidget);
       expect(find.byTooltip('Area code'), findsOneWidget);
       await tester.tap(find.text('Generar código'));
@@ -1241,9 +1245,10 @@ void main() {
                     opened = await showDialog<Uri>(
                       context: context,
                       builder: (_) => ArcaCertificateDialog(
-                        configure: (cuit, password, _) async {
+                        configure: (cuit, password, backupToDrive) async {
                           expect(cuit, '23100000016');
                           expect(password, 'fixture-password');
+                          expect(backupToDrive, isFalse);
                           return folder;
                         },
                       ),

@@ -32,7 +32,7 @@ class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
   String? _challenge;
   String? _error;
   bool _saving = false;
-  bool _backupToDrive = true;
+  bool _backupToDrive = false;
   bool _showQrRefresh = false;
 
   @override
