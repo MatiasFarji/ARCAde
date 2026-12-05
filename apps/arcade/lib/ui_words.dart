@@ -340,6 +340,7 @@ const _translations = <String, Map<String, String>>{
     'Cliente sin correo válido': 'Customer has no valid email',
     'Seleccioná los comprobantes para enviar.': 'Select the invoices to send.',
     'Seleccionar todos los de esta página': 'Select all on this page',
+    'Cliente sin teléfono válido': 'Customer has no valid phone number',
     '¿Seleccionar todos los comprobantes que coinciden con el filtro?':
         'Select all invoices matching the filter?',
     'No se pudieron seleccionar todos los comprobantes.':

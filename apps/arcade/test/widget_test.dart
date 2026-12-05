@@ -741,6 +741,8 @@ void main() {
         for (var number = invoicePageSize + 1; number > 0; number--)
           invoice(number, 'Cliente'),
       ];
+      final withoutPhone = matches.first;
+      final withoutPhoneOnNextPage = matches.last;
       final index = Future<InvoiceIndex>.value(
         DemoInvoiceIndex([invoice(99, 'Otro receptor'), ...matches]),
       );
@@ -762,6 +764,9 @@ void main() {
                       selected = invoices;
                     }
                   : null,
+              canSendWhatsApp: (invoice) async =>
+                  invoice.key != withoutPhone.key &&
+                  invoice.key != withoutPhoneOnNextPage.key,
             ),
           ),
         ),
@@ -780,6 +785,15 @@ void main() {
       expect(selectionModes, [(exporting: false, ready: false)]);
       await tester.enterText(find.byType(TextField), 'Cliente');
       await tester.pumpAndSettle(const Duration(milliseconds: 300));
+      final unavailable = find.byKey(ValueKey(withoutPhone.key));
+      expect(
+        find.descendant(of: unavailable, matching: find.byIcon(Icons.remove)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: unavailable, matching: find.byType(Checkbox)),
+        findsNothing,
+      );
       final selectPage = find.text('Seleccionar todos los de esta página');
       final selectAll = find.text(
         '¿Seleccionar todos los comprobantes que coinciden con el filtro?',
@@ -787,8 +801,12 @@ void main() {
       final confirm = find.widgetWithText(FilledButton, 'Confirmar');
       await tester.tap(selectPage);
       await tester.pumpAndSettle();
-      expect(find.text('Selected invoices: $invoicePageSize'), findsOneWidget);
+      expect(
+        find.text('Selected invoices: ${invoicePageSize - 1}'),
+        findsOneWidget,
+      );
       expect(find.byKey(confirmTarget), findsOneWidget);
+      expect(find.byType(Checkbox), findsNWidgets(invoicePageSize));
       await tester.tap(selectPage);
       await tester.pumpAndSettle();
       expect(selectAll, findsNothing);
@@ -797,12 +815,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(selectAll);
       await tester.pumpAndSettle();
-      expect(find.text('Selected invoices: ${matches.length}'), findsOneWidget);
+      expect(
+        find.text('Selected invoices: ${matches.length - 2}'),
+        findsOneWidget,
+      );
       expect(find.text(matches.last.formattedNumber), findsNothing);
       expect(selected, isNull);
       await tester.tap(confirm);
       await tester.pumpAndSettle();
-      expect(selected, matches);
+      expect(selected, matches.sublist(1, matches.length - 1));
       expect(find.byKey(selectionTarget), findsNothing);
       expect(selectionModes, [
         (exporting: false, ready: false),
@@ -2005,7 +2026,8 @@ void main() {
   ) async {
     final workspace = _TestMailWorkspace()
       ..certificate = (cuit: '20100000017', expiresAt: DateTime(2035))
-      ..issuerDetailsConfigured = true;
+      ..issuerDetailsConfigured = true
+      ..whatsappConfigured = true;
     await workspace.addClient(
       const Client(
         id: 'one',
@@ -2242,6 +2264,7 @@ void main() {
     await tester.tap(confirm);
     await tester.pumpAndSettle();
     final emailDialog = find.byType(AlertDialog);
+    expect(find.text('Enviar por WhatsApp'), findsNothing);
     expect(find.text('receptor@example.com'), findsOneWidget);
     expect(find.text('Aviso principal'), findsOneWidget);
     expect(
@@ -2445,6 +2468,7 @@ void main() {
       find.text('Nota de crédito C de prueba autorizada.'),
       findsOneWidget,
     );
+    expect(find.byType(AlertDialog), findsNothing);
     expect(workspace.lastIssuedDraft?.creditNoteFor, (
       documentType: 11,
       pointOfSale: 6,
@@ -3178,10 +3202,27 @@ base mixin _TestGmailState on _TestWorkspace implements GmailWorkspace {
 
 final class _TestMailWorkspace extends _TestWorkspace
     with _TestGmailState
-    implements TemplateWorkspace {
+    implements TemplateWorkspace, WhatsAppWorkspace {
   _TestMailWorkspace() : super(initialStatus: ConnectionStatus.linked);
 
   final _templates = <String, DocumentTemplate>{};
+
+  @override
+  bool whatsappConfigured = false;
+
+  @override
+  Future<Client?> invoiceContact(IssuedInvoice invoice) =>
+      invoiceEmailClient(invoice);
+
+  @override
+  Future<void> sendInvoiceWhatsApp(
+    IssuedInvoice invoice, {
+    required String phone,
+    String markdown = '',
+    DocumentTemplate? template,
+  }) async {
+    throw UnsupportedError('WhatsApp sending is absent in this fixture.');
+  }
 
   @override
   Future<List<DocumentTemplate>> templates() async =>

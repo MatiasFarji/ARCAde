@@ -24,6 +24,8 @@ class InvoiceSearch extends StatelessWidget {
     this.onPdf,
     this.onEmail,
     this.onWhatsApp,
+    this.canSendEmail,
+    this.canSendWhatsApp,
     this.whatsappKey,
     this.selectionKey,
     this.confirmationKey,
@@ -41,6 +43,8 @@ class InvoiceSearch extends StatelessWidget {
   final ValueChanged<IssuedInvoice>? onPdf;
   final Future<void> Function(List<IssuedInvoice>)? onEmail;
   final Future<void> Function(List<IssuedInvoice>)? onWhatsApp;
+  final Future<bool> Function(IssuedInvoice)? canSendEmail;
+  final Future<bool> Function(IssuedInvoice)? canSendWhatsApp;
   final _ExportInvoices? onExport;
   final Key? whatsappKey;
   final Key? selectionKey;
@@ -88,6 +92,8 @@ class InvoiceSearch extends StatelessWidget {
               onPdf: onPdf,
               onEmail: onEmail,
               onWhatsApp: onWhatsApp,
+              canSendEmail: canSendEmail,
+              canSendWhatsApp: canSendWhatsApp,
               whatsappKey: whatsappKey,
               selectionKey: selectionKey,
               confirmationKey: confirmationKey,
@@ -119,6 +125,8 @@ class _InvoicePages extends StatefulWidget {
     this.onPdf,
     this.onEmail,
     this.onWhatsApp,
+    this.canSendEmail,
+    this.canSendWhatsApp,
     this.whatsappKey,
     this.selectionKey,
     this.confirmationKey,
@@ -137,6 +145,8 @@ class _InvoicePages extends StatefulWidget {
   final ValueChanged<IssuedInvoice>? onPdf;
   final Future<void> Function(List<IssuedInvoice>)? onEmail;
   final Future<void> Function(List<IssuedInvoice>)? onWhatsApp;
+  final Future<bool> Function(IssuedInvoice)? canSendEmail;
+  final Future<bool> Function(IssuedInvoice)? canSendWhatsApp;
   final _ExportInvoices? onExport;
   final Key? whatsappKey;
   final Key? selectionKey;
@@ -177,10 +187,29 @@ class _InvoicePagesState extends State<_InvoicePages> {
       !invoice.simulated &&
       const {1, 3, 6, 8, 11, 13}.contains(invoice.id.documentType);
 
-  bool _canSelect(IssuedInvoice invoice) =>
+  bool _canSelect(IssuedInvoice invoice, Set<String>? eligible) =>
       (_sendVia == _SendVia.export &&
           _exportFormat != InvoiceExportFormat.pdf) ||
-      _hasFiscalPdf(invoice);
+      (_hasFiscalPdf(invoice) && (eligible?.contains(invoice.key) ?? true));
+
+  Future<bool> Function(IssuedInvoice)? get _deliveryCheck =>
+      switch (_sendVia) {
+        _SendVia.email => widget.canSendEmail,
+        _SendVia.whatsapp => widget.canSendWhatsApp,
+        _ => null,
+      };
+
+  Future<Set<String>?> _eligibleRecipients(
+    InvoicePage page,
+    Future<bool> Function(IssuedInvoice)? check,
+  ) async {
+    if (check == null) return null;
+    final keys = await Future.wait([
+      for (final invoice in page.invoices.where(_hasFiscalPdf))
+        check(invoice).then((eligible) => eligible ? invoice.key : null),
+    ]);
+    return keys.nonNulls.toSet();
+  }
 
   bool _actionAvailable(_SendVia via) => switch (via) {
     _SendVia.email => widget.onEmail != null,
@@ -240,11 +269,15 @@ class _InvoicePagesState extends State<_InvoicePages> {
       _sendVia = _SendVia.export;
       _exportFormat = format;
       _exportDestination = destination;
+      _page = _pageWithRecipients();
     });
   }
 
   void _cancelSelection() {
-    setState(_clearSendSelection);
+    setState(() {
+      _clearSendSelection();
+      _page = _pageWithRecipients();
+    });
   }
 
   void _clearSendSelection() {
@@ -272,11 +305,49 @@ class _InvoicePagesState extends State<_InvoicePages> {
     });
   }
 
-  Future<void> _selectAllMatches(InvoicePage visiblePage) async {
+  Widget? _invoiceSelectionButton(
+    IssuedInvoice invoice,
+    Set<String>? eligible,
+  ) {
+    if (_sendVia == null || !_canSelect(invoice, null)) return null;
+    if (!_canSelect(invoice, eligible)) {
+      final colors = Theme.of(context).colorScheme;
+      return Tooltip(
+        message: uiWords(
+          context,
+          _sendVia == _SendVia.email
+              ? 'Cliente sin correo válido'
+              : 'Cliente sin teléfono válido',
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: colors.errorContainer,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: Icon(Icons.remove, size: 16, color: colors.onErrorContainer),
+          ),
+        ),
+      );
+    }
+    return Checkbox(
+      value: _sendSelection.containsKey(invoice.key),
+      onChanged: _selectionBusy
+          ? null
+          : (value) => _selectInvoices([invoice], value == true),
+    );
+  }
+
+  Future<void> _selectAllMatches(
+    InvoicePage visiblePage,
+    Set<String>? visibleEligible,
+  ) async {
     final request = Object();
     final index = widget.index;
     final filter = _filter;
     final visibleCursor = _cursors.last;
+    final check = _deliveryCheck;
     setState(() => _selectionRequest = request);
     final matches = <String, IssuedInvoice>{};
     try {
@@ -286,7 +357,13 @@ class _InvoicePagesState extends State<_InvoicePages> {
             ? visiblePage
             : await index.page(filter, cursor: cursor);
         if (!mounted || _selectionRequest != request) return;
-        for (final invoice in page.invoices.where(_canSelect)) {
+        final eligible = cursor == visibleCursor
+            ? visibleEligible
+            : await _eligibleRecipients(page, check);
+        if (!mounted || _selectionRequest != request) return;
+        for (final invoice in page.invoices.where(
+          (row) => _canSelect(row, eligible),
+        )) {
           matches[invoice.key] = invoice;
         }
         cursor = page.nextCursor;
@@ -310,20 +387,33 @@ class _InvoicePagesState extends State<_InvoicePages> {
   }
 
   Timer? _debounce;
-  late Future<InvoicePage> _page = widget.index.page(_filter);
+  late Future<InvoicePage> _invoicePage = widget.index.page(_filter);
+  late Future<({InvoicePage page, Set<String>? eligible})> _page =
+      _pageWithRecipients();
+
+  Future<({InvoicePage page, Set<String>? eligible})>
+  _pageWithRecipients() async {
+    final check = _deliveryCheck;
+    final page = await _invoicePage;
+    return (page: page, eligible: await _eligibleRecipients(page, check));
+  }
 
   @override
   void didUpdateWidget(covariant _InvoicePages oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (_sendVia case final via? when !_actionAvailable(via)) {
       _clearSendSelection();
+      if (identical(oldWidget.index, widget.index)) {
+        _page = _pageWithRecipients();
+      }
     }
     if (identical(oldWidget.index, widget.index)) return;
     _resetSelectedInvoices();
     _cursors
       ..clear()
       ..add(0);
-    _page = widget.index.page(_filter);
+    _invoicePage = widget.index.page(_filter);
+    _page = _pageWithRecipients();
   }
 
   @override
@@ -355,7 +445,8 @@ class _InvoicePagesState extends State<_InvoicePages> {
 
   void _loadPage() {
     setState(() {
-      _page = widget.index.page(_filter, cursor: _cursors.last);
+      _invoicePage = widget.index.page(_filter, cursor: _cursors.last);
+      _page = _pageWithRecipients();
       unawaited(_page.then<void>((_) {}, onError: (Object _, StackTrace _) {}));
     });
   }
@@ -371,6 +462,7 @@ class _InvoicePagesState extends State<_InvoicePages> {
             setState(() {
               _clearSendSelection();
               _sendVia = via;
+              _page = _pageWithRecipients();
             });
           },
   );
@@ -597,7 +689,7 @@ class _InvoicePagesState extends State<_InvoicePages> {
           ),
         ],
         const SizedBox(height: 12),
-        FutureBuilder<InvoicePage>(
+        FutureBuilder<({InvoicePage page, Set<String>? eligible})>(
           future: _page,
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
@@ -611,10 +703,12 @@ class _InvoicePagesState extends State<_InvoicePages> {
                     : 'No se pudo leer la copia local de comprobantes.',
               );
             }
-            final page = snapshot.requireData;
+            final (:page, :eligible) = snapshot.requireData;
             final selectable = _sendVia == null
                 ? const <IssuedInvoice>[]
-                : page.invoices.where(_canSelect).toList();
+                : page.invoices
+                      .where((row) => _canSelect(row, eligible))
+                      .toList();
             final selectedOnPage = selectable
                 .where((invoice) => _sendSelection.containsKey(invoice.key))
                 .length;
@@ -653,7 +747,7 @@ class _InvoicePagesState extends State<_InvoicePages> {
                     TextButton(
                       onPressed: _selectionBusy
                           ? null
-                          : () => _selectAllMatches(page),
+                          : () => _selectAllMatches(page, eligible),
                       child: const UiText(
                         '¿Seleccionar todos los comprobantes que coinciden con el filtro?',
                         textAlign: TextAlign.center,
@@ -663,16 +757,7 @@ class _InvoicePagesState extends State<_InvoicePages> {
                     RecordCard(
                       key: ValueKey(invoice.key),
                       child: ListTile(
-                        leading: _sendVia != null && _canSelect(invoice)
-                            ? Checkbox(
-                                value: _sendSelection.containsKey(invoice.key),
-                                onChanged: _selectionBusy
-                                    ? null
-                                    : (selected) => _selectInvoices([
-                                        invoice,
-                                      ], selected == true),
-                              )
-                            : null,
+                        leading: _invoiceSelectionButton(invoice, eligible),
                         title: CopyableText(
                           child: Text(invoice.formattedNumber),
                         ),

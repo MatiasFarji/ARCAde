@@ -2614,14 +2614,19 @@ class _WorkspaceState extends State<_Workspace> {
     );
   }
 
-  Future<void> _offerInvoiceEmail(List<IssuedInvoice> invoices) async {
-    final gmail = _gmailWorkspace;
-    if (!_gmailLinked ||
-        _gmailBusy ||
-        gmail == null ||
-        invoices.isEmpty ||
-        _connection.status != ConnectionStatus.linked)
-      return;
+  GmailWorkspace? get _availableGmail =>
+      _gmailLinked &&
+          !_gmailBusy &&
+          _connection.status == ConnectionStatus.linked
+      ? _gmailWorkspace
+      : null;
+
+  Future<void> _offerInvoiceEmail(
+    List<IssuedInvoice> invoices, {
+    Client? resolvedRecipient,
+  }) async {
+    final gmail = _availableGmail;
+    if (gmail == null || invoices.isEmpty) return;
     setState(() => _gmailBusy = true);
     try {
       await _syncJob;
@@ -2637,7 +2642,8 @@ class _WorkspaceState extends State<_Workspace> {
         try {
           recipients.add((
             invoice: invoice,
-            client: await gmail.invoiceEmailClient(invoice),
+            client:
+                resolvedRecipient ?? await gmail.invoiceEmailClient(invoice),
           ));
         } on Exception {
           recipients.add((invoice: invoice, client: null));
@@ -3037,14 +3043,87 @@ class _WorkspaceState extends State<_Workspace> {
     return whatsapp.whatsappConfigured ? whatsapp : null;
   }
 
-  Future<void> _offerInvoiceDelivery(List<IssuedInvoice> invoices) async {
+  Future<Client?> _invoiceDeliveryContact(
+    IssuedInvoice invoice,
+    Future<Client?> Function(IssuedInvoice)? lookup,
+  ) async {
+    try {
+      return await lookup?.call(invoice);
+    } on Exception {
+      return null;
+    }
+  }
+
+  Future<bool> _canSendInvoiceEmail(IssuedInvoice invoice) async {
+    final client = await _invoiceDeliveryContact(
+      invoice,
+      _availableGmail?.invoiceEmailClient,
+    );
+    return validInvoiceEmail(client?.email?.trim() ?? '');
+  }
+
+  Future<bool> _canSendInvoiceWhatsApp(IssuedInvoice invoice) async {
+    final client = await _invoiceDeliveryContact(
+      invoice,
+      _configuredWhatsApp?.invoiceContact,
+    );
+    return normalizeWhatsAppPhone(client?.mobile) != null;
+  }
+
+  Future<void> _offerInvoiceDelivery(
+    List<IssuedInvoice> invoices, {
+    bool individual = false,
+  }) async {
     if (invoices.isEmpty || widget.demoMode) return;
-    if (_configuredWhatsApp == null) {
-      await _offerInvoiceEmail(invoices);
+    final workspace = widget.workspace;
+    final scope = (_profiles?.activeProfile, _connection.account);
+    bool canContinue() =>
+        mounted &&
+        identical(widget.workspace, workspace) &&
+        scope == (_profiles?.activeProfile, _connection.account) &&
+        _connection.status == ConnectionStatus.linked;
+    final gmail = _availableGmail;
+    final whatsapp = _whatsappBusy ? null : _configuredWhatsApp;
+    var offerEmail = gmail != null;
+    var offerWhatsApp = whatsapp != null;
+    Client? emailRecipient;
+    Client? whatsappRecipient;
+    if (individual && (offerEmail || offerWhatsApp)) {
+      await _syncJob;
+      if (!canContinue()) return;
+      final invoice = invoices.single;
+      final emailContact = _invoiceDeliveryContact(
+        invoice,
+        gmail?.invoiceEmailClient,
+      );
+      final whatsappContact = _invoiceDeliveryContact(
+        invoice,
+        whatsapp?.invoiceContact,
+      );
+      emailRecipient = await emailContact;
+      whatsappRecipient = await whatsappContact;
+      if (!canContinue()) return;
+      offerEmail =
+          offerEmail &&
+          identical(gmail, _availableGmail) &&
+          validInvoiceEmail(emailRecipient?.email?.trim() ?? '');
+      offerWhatsApp =
+          offerWhatsApp &&
+          !_whatsappBusy &&
+          identical(whatsapp, _configuredWhatsApp) &&
+          normalizeWhatsAppPhone(whatsappRecipient?.mobile) != null;
+    }
+    if (!offerWhatsApp) {
+      if (offerEmail) {
+        await _offerInvoiceEmail(invoices, resolvedRecipient: emailRecipient);
+      }
       return;
     }
-    if (!_gmailLinked) {
-      await _offerInvoiceWhatsApp(invoices);
+    if (!offerEmail) {
+      await _offerInvoiceWhatsApp(
+        invoices,
+        resolvedRecipient: whatsappRecipient,
+      );
       return;
     }
     final useWhatsApp = await showDialog<bool>(
@@ -3067,15 +3146,21 @@ class _WorkspaceState extends State<_Workspace> {
         ],
       ),
     );
-    if (!mounted || useWhatsApp == null) return;
+    if (!canContinue() || useWhatsApp == null) return;
     if (useWhatsApp) {
-      await _offerInvoiceWhatsApp(invoices);
+      await _offerInvoiceWhatsApp(
+        invoices,
+        resolvedRecipient: whatsappRecipient,
+      );
     } else {
-      await _offerInvoiceEmail(invoices);
+      await _offerInvoiceEmail(invoices, resolvedRecipient: emailRecipient);
     }
   }
 
-  Future<void> _offerInvoiceWhatsApp(List<IssuedInvoice> invoices) async {
+  Future<void> _offerInvoiceWhatsApp(
+    List<IssuedInvoice> invoices, {
+    Client? resolvedRecipient,
+  }) async {
     final whatsapp = _configuredWhatsApp;
     if (whatsapp == null || _whatsappBusy || invoices.isEmpty) return;
     final profile = _profiles?.activeProfile;
@@ -3099,7 +3184,7 @@ class _WorkspaceState extends State<_Workspace> {
       for (final invoice in invoices) {
         Client? client;
         try {
-          client = await whatsapp.invoiceContact(invoice);
+          client = resolvedRecipient ?? await whatsapp.invoiceContact(invoice);
         } on Exception {
           // One missing recipient should not prevent reviewing the batch.
         }
@@ -4579,6 +4664,8 @@ class _WorkspaceState extends State<_Workspace> {
                       !_whatsappBusy
                 ? _offerInvoiceWhatsApp
                 : null,
+            canSendEmail: widget.demoMode ? null : _canSendInvoiceEmail,
+            canSendWhatsApp: widget.demoMode ? null : _canSendInvoiceWhatsApp,
             onExport: _exportInvoices,
             exporting: _exportingInvoices,
             canExportPdf: _canExportPdf,
@@ -5100,7 +5187,7 @@ class _WorkspaceState extends State<_Workspace> {
       _refreshIssued();
     }
     if (result.invoice case final invoice?) {
-      await _offerInvoiceDelivery([invoice]);
+      await _offerInvoiceDelivery([invoice], individual: true);
     }
     if (mounted && workspace != null) unawaited(_syncNow());
   }
