@@ -1563,21 +1563,34 @@ void main() {
     final selector = find.byTooltip('Cambiar perfil de ARCA');
     await tester.tap(selector);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('20100000017').last);
+    await _openProfileSubmenu(tester, '20100000017');
+    await tester.tap(
+      find.widgetWithText(MenuItemButton, 'Usar este perfil al abrir'),
+    );
     await tester.pumpAndSettle();
+    final confirm = find.widgetWithText(FilledButton, 'Confirmar');
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(workspace.defaultProfile, '20100000025');
     await tester.enterText(
       find.widgetWithText(TextField, 'Contraseña del perfil'),
       'clave',
     );
-    await tester.tap(find.widgetWithText(FilledButton, 'Abrir perfil'));
+    await tester.tap(confirm);
     await tester.pumpAndSettle();
-    expect(workspace.defaultProfile, '20100000025');
+    expect(workspace.defaultProfile, '20100000017');
+    expect(workspace.activeProfile, '20100000025');
 
     await tester.tap(selector);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Usar este perfil al abrir'));
-    await tester.pumpAndSettle();
-    expect(workspace.defaultProfile, '20100000017');
+    final defaultRow = find.widgetWithText(SubmenuButton, '20100000017');
+    expect(
+      find.descendant(of: defaultRow, matching: find.byIcon(Icons.star_rounded)),
+      findsOneWidget,
+    );
+    final add = find.byTooltip('Nuevo perfil');
+    final addIcon = find.descendant(of: add, matching: find.byIcon(Icons.add));
+    expect(tester.getCenter(addIcon).dx, closeTo(tester.getCenter(add).dx, 1));
 
     await tester.pumpWidget(const SizedBox.shrink());
     workspace.activeProfile = null;
@@ -1637,7 +1650,8 @@ void main() {
     expect(workspace.certificateChecks, 0);
     await tester.tap(selector);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('20100000017').last);
+    await _openProfileSubmenu(tester, '20100000017');
+    await tester.tap(find.widgetWithText(MenuItemButton, 'Abrir perfil'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Abrir perfil'));
     await tester.pumpAndSettle();
@@ -1658,8 +1672,8 @@ void main() {
     final selected = tester.widget<SubmenuButton>(
       find.widgetWithText(SubmenuButton, '20100000017'),
     );
-    final inactive = tester.widget<MenuItemButton>(
-      find.widgetWithText(MenuItemButton, '20100000025'),
+    final inactive = tester.widget<SubmenuButton>(
+      find.widgetWithText(SubmenuButton, '20100000025'),
     );
     expect(
       selected.style?.backgroundColor?.resolve({}),
@@ -1669,7 +1683,8 @@ void main() {
       inactive.style?.backgroundColor?.resolve({}),
       const Color(0xfff2f2f2),
     );
-    await tester.tap(find.text('20100000025').last);
+    await _openProfileSubmenu(tester, '20100000025');
+    await tester.tap(find.widgetWithText(MenuItemButton, 'Abrir perfil'));
     await tester.pumpAndSettle();
     expect(workspace.activeProfile, '20100000025');
     expect(workspace.certificateChecks, 2);
@@ -1704,7 +1719,8 @@ void main() {
 
     await tester.tap(selector);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Eliminar 20100000025'));
+    await _openProfileSubmenu(tester, '20100000025');
+    await tester.tap(find.widgetWithText(MenuItemButton, 'Eliminar perfil'));
     await tester.pumpAndSettle();
     final remove = find.widgetWithText(FilledButton, 'Eliminar perfil');
     final password = find.widgetWithText(TextField, 'Contraseña del perfil');
@@ -1718,7 +1734,8 @@ void main() {
     expect(workspace.activeProfile, isNull);
     await tester.tap(selector);
     await tester.pumpAndSettle();
-    expect(find.text('Eliminar 20100000017'), findsNothing);
+    await _openProfileSubmenu(tester, '20100000017');
+    expect(find.widgetWithText(MenuItemButton, 'Eliminar perfil'), findsNothing);
   });
 
   testWidgets('cambia de perfil aunque Drive todavía sincronice el anterior', (
@@ -1733,7 +1750,8 @@ void main() {
     final selector = find.byTooltip('Cambiar perfil de ARCA');
     await tester.tap(selector);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('20100000025').last);
+    await _openProfileSubmenu(tester, '20100000025');
+    await tester.tap(find.widgetWithText(MenuItemButton, 'Abrir perfil'));
     await tester.pumpAndSettle();
     expect(workspace.activeProfile, '20100000025');
 
@@ -1742,7 +1760,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(selector);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('20100000017').last);
+    await _openProfileSubmenu(tester, '20100000017');
+    await tester.tap(find.widgetWithText(MenuItemButton, 'Abrir perfil'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextField, 'Contraseña del perfil'),
@@ -2997,6 +3016,11 @@ void main() {
   });
 }
 
+Future<void> _openProfileSubmenu(WidgetTester tester, String cuit) async {
+  await tester.tap(find.widgetWithText(SubmenuButton, cuit));
+  await tester.pumpAndSettle();
+}
+
 final class _TestWorkspace implements Workspace {
   _TestWorkspace({
     this.certificate,
@@ -3522,7 +3546,12 @@ final class _TestStartupProfileWorkspace extends _TestProfileWorkspace
   Future<String?> loadDefaultProfile() async => defaultProfile;
 
   @override
-  Future<void> saveDefaultProfile(String cuit) async => defaultProfile = cuit;
+  Future<void> saveDefaultProfile(String cuit, {String? password}) async {
+    if (password != null && passwords[cuit] != password) {
+      throw const WorkspaceFailure('Contraseña incorrecta.');
+    }
+    defaultProfile = cuit;
+  }
 }
 
 final class _TestProfileWorkspace extends _TestWorkspace

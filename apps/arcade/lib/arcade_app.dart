@@ -811,15 +811,45 @@ class _WorkspaceState extends State<_Workspace> {
     }
   }
 
-  Future<void> _setDefaultProfile(String cuit) async {
+  Future<void> _setDefaultProfile(
+    WorkspaceProfiles profiles,
+    String cuit, {
+    required bool needsPassword,
+  }) async {
     final preferences = _startupPreferences;
     if (preferences == null) return;
     try {
-      await preferences.saveDefaultProfile(cuit);
+      if (needsPassword) {
+        final saved = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => ProfileDialog(
+            workspace: profiles,
+            demo: widget.demoMode,
+            cuit: cuit,
+            onSetDefault: (password) async {
+              try {
+                await preferences.saveDefaultProfile(cuit, password: password);
+              } on WorkspaceFailure {
+                rethrow;
+              } on Exception {
+                throw const WorkspaceFailure(
+                  'No se pudo guardar el perfil predeterminado.',
+                );
+              }
+            },
+          ),
+        );
+        if (saved != true) return;
+      } else {
+        await preferences.saveDefaultProfile(cuit, password: '');
+      }
       if (mounted) {
         setState(() {});
         _notice('Perfil predeterminado guardado.');
       }
+    } on WorkspaceFailure catch (error) {
+      if (mounted) _notice(error.message);
     } on Exception {
       if (mounted) _notice('No se pudo guardar el perfil predeterminado.');
     }
@@ -843,16 +873,12 @@ class _WorkspaceState extends State<_Workspace> {
         _changingWhatsApp ||
         _arcaDialogOpen)
       return;
-    if (choice == 'default') {
-      if (profiles.activeProfile case final cuit?) {
-        await _setDefaultProfile(cuit);
-      }
-      return;
-    }
     setState(() => _choosingProfile = true);
     var profileChanged = false;
     try {
-      if (choice != 'change') {
+      final changing = choice.startsWith('change:');
+      final settingDefault = choice.startsWith('default:');
+      if (!changing) {
         if (choice == 'new' || choice.startsWith('delete:')) {
           await _syncJob;
         }
@@ -860,18 +886,19 @@ class _WorkspaceState extends State<_Workspace> {
       }
       if (!mounted) return;
       final deleting = choice.startsWith('delete:');
-      final changing = choice == 'change';
-      final cuit = switch (choice) {
-        'new' => null,
-        'change' => profiles.activeProfile,
-        _ => deleting ? choice.substring('delete:'.length) : choice,
-      };
-      final switching = !deleting && !changing && cuit != null;
+      final cuit = choice == 'new'
+          ? null
+          : choice.substring(choice.indexOf(':') + 1);
+      final switching = !deleting && !changing && !settingDefault && cuit != null;
       if (switching && cuit == profiles.activeProfile) return;
       if (switching) setState(() => _switchingProfile = true);
       final needsPassword =
           cuit == null || await profiles.requiresProfilePassword(cuit);
       if (!mounted) return;
+      if (settingDefault && cuit != null) {
+        await _setDefaultProfile(profiles, cuit, needsPassword: needsPassword);
+        return;
+      }
       if (switching && needsPassword) {
         setState(() {
           _switchingProfile = false;
@@ -928,6 +955,7 @@ class _WorkspaceState extends State<_Workspace> {
 
   Widget _profileSelector(WorkspaceProfiles profiles) {
     final active = profiles.activeProfile;
+    final preferences = _startupPreferences;
     final enabled =
         !_checking &&
         !_switchingMode &&
@@ -937,26 +965,22 @@ class _WorkspaceState extends State<_Workspace> {
     return MenuAnchor(
       menuChildren: [
         for (final (index, cuit) in profiles.profiles.indexed)
-          _profileMenuItem(cuit, index, selected: cuit == active),
-        MenuItemButton(
-          onPressed: () => _chooseProfile('new'),
-          child: const UiText('Nuevo perfil'),
-        ),
-        if (_startupPreferences != null &&
-            active != null &&
-            active != _startupPreferences!.defaultProfile)
-          MenuItemButton(
-            onPressed: () => _chooseProfile('default'),
-            child: const UiText('Usar este perfil al abrir'),
+          _profileMenuItem(
+            cuit,
+            index,
+            selected: cuit == active,
+            isDefault: cuit == preferences?.defaultProfile,
+            canSetDefault: preferences != null,
+            canDelete: profiles.profiles.length > 1,
           ),
-        if (profiles.profiles.length > 1) ...[
-          const Divider(height: 8),
-          for (final cuit in profiles.profiles)
-            MenuItemButton(
-              onPressed: () => _chooseProfile('delete:$cuit'),
-              child: UiText('Eliminar $cuit'),
-            ),
-        ],
+        Tooltip(
+          message: uiWords(context, 'Nuevo perfil'),
+          child: MenuItemButton(
+            style: const ButtonStyle(alignment: Alignment.center),
+            onPressed: () => _chooseProfile('new'),
+            child: const Center(child: Icon(Icons.add, size: 20)),
+          ),
+        ),
       ],
       builder: (context, controller, _) => Tooltip(
         message: uiWords(context, 'Cambiar perfil de ARCA'),
@@ -1021,7 +1045,14 @@ class _WorkspaceState extends State<_Workspace> {
     );
   }
 
-  Widget _profileMenuItem(String cuit, int index, {required bool selected}) {
+  Widget _profileMenuItem(
+    String cuit,
+    int index, {
+    required bool selected,
+    required bool isDefault,
+    required bool canSetDefault,
+    required bool canDelete,
+  }) {
     const padding = EdgeInsets.symmetric(horizontal: 12, vertical: 6);
     final style = ButtonStyle(
       backgroundColor: WidgetStatePropertyAll(
@@ -1029,38 +1060,55 @@ class _WorkspaceState extends State<_Workspace> {
       ),
       padding: const WidgetStatePropertyAll(padding),
     );
-    final profile = Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(widget.demoMode ? demoName(cuit) : cuit),
-        if (widget.demoMode)
-          Text(cuit, style: Theme.of(context).textTheme.bodySmall),
-      ],
-    );
-    if (!selected) {
-      return MenuItemButton(
-        style: style,
-        onPressed: () => _chooseProfile(cuit),
-        child: profile,
-      );
-    }
     return SubmenuButton(
       style: style,
-      leadingIcon: const Icon(Icons.check, size: 16),
+      leadingIcon: selected ? const Icon(Icons.check, size: 16) : null,
       trailingIcon: const Icon(Icons.chevron_right, size: 16),
       menuChildren: [
-        MenuItemButton(
-          style: ButtonStyle(
-            textStyle: WidgetStatePropertyAll(
-              Theme.of(context).textTheme.bodySmall,
-            ),
+        if (!selected)
+          MenuItemButton(
+            onPressed: () => _chooseProfile(cuit),
+            child: const UiText('Abrir perfil'),
           ),
-          onPressed: () => _chooseProfile('change'),
+        MenuItemButton(
+          onPressed: () => _chooseProfile('change:$cuit'),
           child: const UiText('Cambiar contraseña'),
         ),
+        if (canSetDefault && !isDefault)
+          MenuItemButton(
+            onPressed: () => _chooseProfile('default:$cuit'),
+            child: const UiText('Usar este perfil al abrir'),
+          ),
+        if (canDelete)
+          MenuItemButton(
+            onPressed: () => _chooseProfile('delete:$cuit'),
+            child: const UiText('Eliminar perfil'),
+          ),
       ],
-      child: profile,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 6,
+        children: [
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(widget.demoMode ? demoName(cuit) : cuit),
+              if (widget.demoMode)
+                Text(cuit, style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
+          if (isDefault)
+            Tooltip(
+              message: uiWords(context, 'Perfil predeterminado'),
+              child: Icon(
+                Icons.star_rounded,
+                size: 16,
+                color: Theme.of(context).colorScheme.secondary,
+              ),
+            ),
+        ],
+      ),
     );
   }
 

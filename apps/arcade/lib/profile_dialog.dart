@@ -15,6 +15,7 @@ class ProfileDialog extends StatefulWidget {
     this.cuit,
     this.delete = false,
     this.change = false,
+    this.onSetDefault,
     this.requirePassword = true,
     this.demo = false,
   });
@@ -23,6 +24,7 @@ class ProfileDialog extends StatefulWidget {
   final String? cuit;
   final bool delete;
   final bool change;
+  final Future<void> Function(String password)? onSetDefault;
   final bool requirePassword;
   final bool demo;
 
@@ -70,6 +72,11 @@ class _ProfileDialogState extends State<ProfileDialog> {
       _error = null;
     });
     try {
+      if (widget.onSetDefault case final save?) {
+        await save(_password.text);
+        if (mounted) Navigator.pop(context, true);
+        return;
+      }
       final state = widget.change
           ? await widget.workspace.changeProfilePassword(
               cuit,
@@ -97,7 +104,9 @@ class _ProfileDialogState extends State<ProfileDialog> {
     canPop: !_busy,
     child: AlertDialog(
       title: UiText(
-        widget.change
+        widget.onSetDefault != null
+            ? 'Usar este perfil al abrir'
+            : widget.change
             ? 'Cambiar contraseña'
             : widget.delete
             ? 'Eliminar perfil'
@@ -212,7 +221,9 @@ class _ProfileDialogState extends State<ProfileDialog> {
         FilledButton(
           onPressed: _busy ? null : _submit,
           child: UiText(
-            widget.change
+            widget.onSetDefault != null
+                ? 'Confirmar'
+                : widget.change
                 ? 'Guardar contraseña'
                 : widget.delete
                 ? 'Eliminar perfil'

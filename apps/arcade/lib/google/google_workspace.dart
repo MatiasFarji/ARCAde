@@ -252,13 +252,24 @@ final class GoogleWorkspace
   }
 
   @override
-  Future<void> saveDefaultProfile(String cuit) =>
-      _trackWork(_saveDefaultProfile(cuit));
+  Future<void> saveDefaultProfile(String cuit, {String? password}) =>
+      _trackWork(_saveDefaultProfile(cuit, password));
 
-  Future<void> _saveDefaultProfile(String cuit) async {
-    final session = _profileDrive?.$2;
-    final profile = _profiles.where((item) => item.cuit == cuit).firstOrNull;
-    if (session == null || profile == null) {
+  Future<void> _saveDefaultProfile(String cuit, String? password) async {
+    final connection = _profileDrive;
+    if (connection == null) {
+      throw const WorkspaceFailure('El perfil no está disponible.');
+    }
+    final (drive, session) = connection;
+    final profiles = password == null ? _profiles : await drive.listProfiles();
+    final profile = profiles.where((item) => item.cuit == cuit).firstOrNull;
+    if (profile == null) {
+      throw const WorkspaceFailure('El perfil no está disponible.');
+    }
+    if (password != null && !await _matchesProfilePassword(profile, password)) {
+      throw const WorkspaceFailure('La contraseña del perfil es incorrecta.');
+    }
+    if (_profileDrive?.$2 != session) {
       throw const WorkspaceFailure('El perfil no está disponible.');
     }
     if (_defaultProfile != cuit) {
@@ -682,14 +693,13 @@ final class GoogleWorkspace
     final connection = _profileDrive;
     if (connection == null ||
         _connection.status != ConnectionStatus.linked ||
-        activeProfile != cuit ||
         _operation != null ||
         _configuringArca ||
         _maintainingData ||
         _issuingInvoice ||
         _invoiceSync != null) {
       throw const WorkspaceFailure(
-        'Abrí el perfil con Drive conectado para cambiar su contraseña.',
+        'Conectate a Google Drive para cambiar la contraseña de un perfil.',
       );
     }
     return _exclusive(() async {
@@ -706,9 +716,7 @@ final class GoogleWorkspace
           await _secure.delete(key: _startupInvoiceKey(session));
         }
         final verifier = await ProfilePassword.create(replacement);
-        await _editProjectConfiguration(drive, cuit, {
-          'passwordHash': verifier,
-        });
+        await drive.updateProfilePassword(profile, verifier);
         final updated = (
           folder: profile.folder,
           cuit: profile.cuit,
@@ -722,7 +730,7 @@ final class GoogleWorkspace
           _profileCertificates[updated] = certificate;
         }
         _emptyProfilePasswords[updated] = Future.value(replacement.isEmpty);
-        _active = updated;
+        if (activeProfile == cuit) _active = updated;
         _profiles = [
           for (final item in profiles) item == profile ? updated : item,
         ];

@@ -7,7 +7,7 @@ import 'ui_words.dart';
 
 enum GuideStep {
   drive('Vinculá Google Drive para guardar y sincronizar tus datos.'),
-  profile('Abrí el selector de perfiles y elegí «Nuevo perfil».'),
+  profile('Abrí el selector de perfiles y tocá + para crear un perfil.'),
   arca('Configurá ARCA con tu CUIT y la clave fiscal que usás en la web.'),
   settings('Configurá Gmail y WhatsApp para enviar comprobantes desde ARCAde.'),
   statistics(

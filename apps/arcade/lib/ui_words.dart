@@ -34,8 +34,8 @@ const _translations = <String, Map<String, String>>{
     'Guía completada.': 'Guide complete.',
     'Vinculá Google Drive para guardar y sincronizar tus datos.':
         'Connect Google Drive to save and sync your data.',
-    'Abrí el selector de perfiles y elegí «Nuevo perfil».':
-        'Open the profile menu and choose “New profile.”',
+    'Abrí el selector de perfiles y tocá + para crear un perfil.':
+        'Open the profile menu and select + to create a profile.',
     'Configurá ARCA con tu CUIT y la clave fiscal que usás en la web.': 'Set up ARCA with your CUIT and the tax password you use on the website.',
     'Configurá Gmail y WhatsApp para enviar comprobantes desde ARCAde.':
         'Set up Gmail and WhatsApp to send invoices from ARCAde.',
@@ -253,11 +253,14 @@ const _translations = <String, Map<String, String>>{
         'The record changed. Review the versions again.',
 
     'Usar este perfil al abrir': 'Use this profile on startup',
+    'Perfil predeterminado': 'Default profile',
     'Perfil predeterminado guardado.': 'Default profile saved.',
     'No se pudo leer el perfil predeterminado.':
         'Could not read the default profile.',
     'No se pudo guardar el perfil predeterminado.':
         'Could not save the default profile.',
+    'Conectate a Google Drive para cambiar la contraseña de un perfil.':
+        'Connect to Google Drive to change a profile password.',
     'Cómo dar de baja un certificado': 'How to revoke a certificate',
     'Contacto oficial de ARCA': 'Official ARCA contact',
     'Para solicitar instrucciones de baja de un certificado de Web Services, consultá a ARCA por su canal de producción: sri@arca.gob.ar.': 'For instructions on revoking a Web Services certificate, contact ARCA production support at sri@arca.gob.ar.',

@@ -315,6 +315,17 @@ void main() {
         await app.driveInventory(),
         contains((path: '/demo', folder: true)),
       );
+      await app.changeProfilePassword(cuit, '', 'clave-demo');
+      expect(app.activeProfile, another);
+      await expectLater(
+        app.saveDefaultProfile(cuit, password: 'incorrecta'),
+        throwsA(isA<WorkspaceFailure>()),
+      );
+      await app.saveDefaultProfile(cuit, password: 'clave-demo');
+      expect(app.defaultProfile, cuit);
+      expect(app.activeProfile, another);
+      await app.changeProfilePassword(cuit, 'clave-demo', '');
+      expect(app.activeProfile, another);
       await app.switchProfile(cuit, '');
       expect((await app.clients()).single.name, receiver.name);
       await app.saveDefaultProfile(cuit);

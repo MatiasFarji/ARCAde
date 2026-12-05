@@ -27,7 +27,9 @@ abstract interface class WorkspaceProfiles {
 abstract interface class StartupProfilePreferences {
   String? get defaultProfile;
   Future<String?> loadDefaultProfile();
-  Future<void> saveDefaultProfile(String cuit);
+
+  /// UI actions supply the password, including an empty one for open profiles.
+  Future<void> saveDefaultProfile(String cuit, {String? password});
 }
 
 abstract interface class StartupProfileCache {
