@@ -57,6 +57,8 @@ ARCAde se ejecuta en tu dispositivo y funciona sin un servidor de ARCAde. Mantie
 - [Usar el modo demo](docs/demo.md)
 - [Preparar el entorno y compilar por plataforma](compilers/README.md)
 
+La vinculación por QR sigue la rotación de [whatsmeow](https://github.com/tulir/whatsmeow/blob/main/qrchan.go). Con seis referencias, ARCAde muestra la primera durante 60 segundos y las siguientes durante 20 cada una. En pruebas, el primer QR funcionó después de los 65 segundos y falló a los 140, mientras que el sexto funcionó a los 140 en otra sesión. Al agotarse la tanda, ARCAde cierra la conexión. La flecha de renovación abre otra para solicitar referencias nuevas.
+
 ## Mantenimiento
 
 ARCAde es un proyecto independiente, mantenido según disponibilidad. No se garantizan plazos de respuesta, actualizaciones ni compatibilidad futura con los servicios de ARCA o Google Drive.

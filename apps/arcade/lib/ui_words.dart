@@ -13,6 +13,8 @@ const _translations = <String, Map<String, String>>{
     'Faltan los períodos de la factura original.':
         'Billing periods are missing from the original invoice.',
     'Reintentar': 'Retry',
+    'Renovar QR': 'Refresh QR code',
+    'Renovando QR…': 'Refreshing QR code…',
     'Seleccioná los comprobantes que querés exportar y tocá Confirmar.':
         'Select the invoices you want to export and tap Confirm.',
     'Seleccioná los comprobantes que querés enviar y tocá Confirmar.':

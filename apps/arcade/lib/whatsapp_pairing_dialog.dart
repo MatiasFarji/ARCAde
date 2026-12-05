@@ -31,6 +31,21 @@ class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
   String? _error;
   bool _saving = false;
   bool _backupToDrive = true;
+  bool _showQrRefresh = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_byPhone) unawaited(_start());
+  }
+
+  void _selectMethod(Set<bool> selection) {
+    final byPhone = selection.single;
+    if (byPhone == _byPhone) return;
+    _cancelAttempt();
+    setState(() => _byPhone = byPhone);
+    if (!byPhone) unawaited(_start());
+  }
 
   Future<void> _start() async {
     if (_attempt != null) return;
@@ -42,26 +57,36 @@ class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
       );
       return;
     }
+    if (_showQrRefresh) {
+      widget.trace?.call('Vinculación: apertura manual de una sesión QR.');
+    }
     final attempt = WhatsAppPairing();
     setState(() {
       _attempt = attempt;
       _error = null;
     });
+    var qrExpired = false;
     try {
       final result = await attempt.run(
         phone: _byPhone ? phone : null,
         trace: widget.trace,
+        onQrExpired: () {
+          if (mounted && identical(_attempt, attempt)) {
+            setState(() => _showQrRefresh = true);
+          }
+        },
         onChallenge: (value) {
           if (mounted && identical(_attempt, attempt)) {
-            setState(() => _challenge = value);
+            setState(() {
+              _challenge = value;
+              _showQrRefresh = false;
+            });
           }
         },
       );
       if (!mounted || !identical(_attempt, attempt)) return;
       setState(() => _saving = true);
-      widget.trace?.call(
-        'Vinculación: guardando autorización.',
-      );
+      widget.trace?.call('Vinculación: guardando autorización.');
       await widget.workspace.saveWhatsAppPairing(
         result.address,
         result.credentials,
@@ -69,6 +94,8 @@ class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
       );
       widget.trace?.call('Vinculación: autorización guardada.');
       if (mounted) Navigator.pop(context, true);
+    } on WhatsAppQrExpired {
+      qrExpired = true;
     } on FormatException catch (error) {
       if (mounted && identical(_attempt, attempt)) {
         setState(() => _error = error.message);
@@ -94,8 +121,9 @@ class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
       if (mounted && identical(_attempt, attempt)) {
         setState(() {
           _saving = false;
+          _showQrRefresh = qrExpired;
           _attempt = null;
-          _challenge = null;
+          if (!qrExpired) _challenge = null;
         });
       }
     }
@@ -106,6 +134,7 @@ class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
     setState(() {
       _attempt = null;
       _challenge = null;
+      _showQrRefresh = false;
       _error = null;
     });
     if (attempt != null) {
@@ -140,12 +169,10 @@ class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
                 ButtonSegment(value: false, label: UiText('QR')),
               ],
               selected: {_byPhone},
-              onSelectionChanged: _attempt != null
+              onSelectionChanged:
+                  _saving || ((_byPhone || _showQrRefresh) && _attempt != null)
                   ? null
-                  : (value) => setState(() {
-                      _byPhone = value.single;
-                      _error = null;
-                    }),
+                  : _selectMethod,
             ),
             if (_byPhone) ...[
               const SizedBox(height: 12),
@@ -161,12 +188,12 @@ class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
             ],
             const SizedBox(height: 12),
             _PairingGuide(key: ValueKey(_byPhone), byPhone: _byPhone),
-            if (_challenge case final challenge?) ...[
+            if (_challenge != null || _showQrRefresh) ...[
               const SizedBox(height: 16),
               if (_byPhone)
                 Center(
                   child: SelectableText(
-                    challenge,
+                    _challenge!,
                     style: Theme.of(context).textTheme.headlineMedium,
                   ),
                 )
@@ -174,19 +201,43 @@ class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
                 Center(
                   child: SizedBox.square(
                     dimension: 240,
-                    child: CustomPaint(painter: _QrPainter(challenge)),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        if (_challenge case final challenge?)
+                          Positioned.fill(
+                            child: CustomPaint(
+                              painter: _QrPainter(
+                                challenge,
+                                pixelRatio: MediaQuery.devicePixelRatioOf(
+                                  context,
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (_showQrRefresh)
+                          _RefreshQrButton(
+                            onPressed: _attempt == null ? _start : null,
+                          ),
+                      ],
+                    ),
                   ),
                 ),
-              const SizedBox(height: 12),
-              const UiText('Esperando la confirmación de WhatsApp…'),
             ],
             AuthorizationBackupCheckbox(
               value: _backupToDrive,
-              onChanged: _attempt != null ? null : (value) => setState(() => _backupToDrive = value!),
+              onChanged: _saving || (_byPhone && _attempt != null)
+                  ? null
+                  : (value) => setState(() => _backupToDrive = value!),
             ),
-            if (_attempt != null && _challenge == null || _saving) ...[
+            if ((_attempt != null && (_challenge == null || _showQrRefresh)) ||
+                _saving) ...[
               const SizedBox(height: 12),
-              const LinearProgressIndicator(),
+              LinearProgressIndicator(
+                semanticsLabel: _showQrRefresh
+                    ? uiWords(context, 'Renovando QR…')
+                    : null,
+              ),
             ],
             if (_error case final error?) ...[
               const SizedBox(height: 12),
@@ -203,19 +254,50 @@ class _WhatsAppPairingDialogState extends State<WhatsAppPairingDialog> {
           onPressed: _saving ? null : () => Navigator.pop(context),
           child: const UiText('Cerrar'),
         ),
-        if (_attempt != null)
+        if (_byPhone && _attempt != null)
           TextButton(
             onPressed: _saving ? null : _cancelAttempt,
             child: const UiText('Cancelar vinculación'),
           )
-        else
+        else if (_byPhone || _error != null)
           FilledButton(
             onPressed: _start,
-            child: UiText(_byPhone ? 'Generar código' : 'Generar QR'),
+            child: UiText(_byPhone ? 'Generar código' : 'Reintentar'),
           ),
       ],
     ),
   );
+}
+
+class _RefreshQrButton extends StatelessWidget {
+  const _RefreshQrButton({required this.onPressed});
+
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final highlight =
+        NavigationBarTheme.of(context).indicatorColor ??
+        colors.secondaryContainer;
+    return IconButton.outlined(
+      tooltip: uiWords(context, 'Renovar QR'),
+      onPressed: onPressed,
+      icon: const Icon(Icons.sync, size: 22),
+      style: ButtonStyle(
+        minimumSize: const WidgetStatePropertyAll(Size.square(52)),
+        shape: const WidgetStatePropertyAll(CircleBorder()),
+        backgroundColor: WidgetStateProperty.resolveWith(
+          (states) =>
+              states.contains(WidgetState.hovered) ||
+                  states.contains(WidgetState.focused)
+              ? highlight
+              : colors.surface,
+        ),
+        side: WidgetStatePropertyAll(BorderSide(color: colors.outline)),
+      ),
+    );
+  }
 }
 
 class _PairingGuide extends StatefulWidget {
@@ -294,7 +376,12 @@ Future<bool> showDemoWhatsAppPairing(BuildContext context) async =>
             const SizedBox(height: 12),
             SizedBox.square(
               dimension: 200,
-              child: CustomPaint(painter: _QrPainter('ARCAde Demo | WhatsApp')),
+              child: CustomPaint(
+                painter: _QrPainter(
+                  'ARCAde Demo | WhatsApp',
+                  pixelRatio: MediaQuery.devicePixelRatioOf(context),
+                ),
+              ),
             ),
             const SizedBox(height: 12),
             const UiText(
@@ -317,7 +404,7 @@ Future<bool> showDemoWhatsAppPairing(BuildContext context) async =>
     false;
 
 class _QrPainter extends CustomPainter {
-  _QrPainter(this.payload)
+  _QrPainter(this.payload, {required this.pixelRatio})
     : image = QrImage(
         QrCode.fromData(
           data: payload,
@@ -326,15 +413,20 @@ class _QrPainter extends CustomPainter {
       );
 
   final String payload;
+  final double pixelRatio;
   final QrImage image;
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
-    final pixels = (size.shortestSide / (image.moduleCount + 8))
-        .floorToDouble();
-    final origin = (size.shortestSide - pixels * image.moduleCount) / 2;
-    final ink = Paint()..color = Colors.black;
+    final physicalSize = size.shortestSide * pixelRatio;
+    final modulePixels = (physicalSize / (image.moduleCount + 8)).floor();
+    final pixels = modulePixels / pixelRatio;
+    final originPixels = ((physicalSize - modulePixels * image.moduleCount) / 2)
+        .floor();
+    final origin = originPixels / pixelRatio;
+    final ink = Paint()
+      ..color = Colors.black
+      ..isAntiAlias = false;
     for (var row = 0; row < image.moduleCount; row++) {
       for (var col = 0; col < image.moduleCount; col++) {
         if (image.isDark(row, col)) {
@@ -354,5 +446,5 @@ class _QrPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _QrPainter oldDelegate) =>
-      oldDelegate.payload != payload;
+      oldDelegate.payload != payload || oldDelegate.pixelRatio != pixelRatio;
 }

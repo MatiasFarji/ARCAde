@@ -125,10 +125,19 @@ void main() {
     final (socket, peer) = await _connectedSockets();
     final received = expectLater(
       socket.frames,
-      emitsError(isA<FormatException>()),
+      emitsError(
+        isA<IncompleteFrameException>()
+            .having((error) => error.receivedBytes, 'received bytes', 4)
+            .having((error) => error.expectedBytes, 'expected bytes', 5)
+            .having(
+              (error) => error.closeCode,
+              'WebSocket close code',
+              WebSocketStatus.normalClosure,
+            ),
+      ),
     );
     peer.add([0, 0, 2, 1]);
-    await peer.close();
+    await peer.close(WebSocketStatus.normalClosure);
     await received;
   });
 

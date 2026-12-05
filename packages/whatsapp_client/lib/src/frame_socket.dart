@@ -9,11 +9,21 @@ const whatsappSocketHeader = [0x57, 0x41, 6, 3];
 const _lengthBytes = 3;
 const _maxFrameSize = 1 << 24;
 
+final class IncompleteFrameException extends FormatException {
+  const IncompleteFrameException(
+    this.receivedBytes,
+    this.expectedBytes,
+    this.closeCode,
+  ) : super('El WebSocket terminó con una trama incompleta.');
+
+  final int receivedBytes;
+  final int expectedBytes;
+  final int? closeCode;
+}
+
 /// Sends WhatsApp length-prefixed frames over a binary WebSocket.
 final class FrameSocket {
-  FrameSocket(WebSocket socket)
-    : _socket = socket,
-      frames = socket.transform(StreamTransformer.fromBind(_decodeFrames));
+  FrameSocket(this._socket) : frames = _decodeFrames(_socket);
 
   static Future<FrameSocket> connect() async => FrameSocket(
     await WebSocket.connect(
@@ -55,12 +65,12 @@ final class FrameSocket {
     await _socket.close();
   }
 
-  static Stream<Uint8List> _decodeFrames(Stream<dynamic> messages) async* {
+  static Stream<Uint8List> _decodeFrames(WebSocket socket) async* {
     final length = Uint8List(_lengthBytes);
     var lengthRead = 0;
     Uint8List? frame;
     var received = 0;
-    await for (final message in messages) {
+    await for (final message in socket) {
       if (message is! List<int>) {
         throw const FormatException('Se esperaba una trama binaria.');
       }
@@ -86,8 +96,10 @@ final class FrameSocket {
       }
     }
     if (lengthRead != 0) {
-      throw const FormatException(
-        'El WebSocket terminó con una trama incompleta.',
+      throw IncompleteFrameException(
+        frame == null ? lengthRead : received + _lengthBytes,
+        frame == null ? _lengthBytes : frame.length + _lengthBytes,
+        socket.closeCode,
       );
     }
   }

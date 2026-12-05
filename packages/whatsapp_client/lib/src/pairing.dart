@@ -1,5 +1,10 @@
 // Companion pairing flow adapted from whatsmeow/pair.go and pair-code.go.
 // Copyright (c) Tulir Asokan. MPL-2.0.
+//
+// QR rotation follows whatsmeow's qrchan.go (60 seconds for the first of
+// six references, then 20 seconds each). In a live test the first reference
+// worked after 65 seconds but failed at 140, while the sixth worked at 140
+// in a separate session. The display schedule does not specify exact expiry.
 
 import 'dart:async';
 import 'dart:convert';
@@ -17,6 +22,11 @@ import 'linked_device.dart';
 import 'noise_session.dart';
 import 'registration.dart';
 
+/// The QR session ended before WhatsApp confirmed a scan.
+final class WhatsAppQrExpired implements Exception {
+  const WhatsAppQrExpired();
+}
+
 /// An interactive pairing attempt. Phone codes and QR payloads are temporary.
 final class WhatsAppPairing {
   NoiseSession? _session;
@@ -26,6 +36,7 @@ final class WhatsAppPairing {
   Future<({String address, String credentials})> run({
     String? phone,
     required void Function(String challenge) onChallenge,
+    void Function()? onQrExpired,
     void Function(String message)? trace,
   }) async {
     var stage = 'preparar dispositivo';
@@ -57,11 +68,34 @@ final class WhatsAppPairing {
       step('esperar solicitud del servidor');
       final incoming = StreamIterator(session.frames);
       Timer? nextQr;
+      Completer<WaNode>? qrExpiration;
       late final ({String address, String credentials, WaNode ack}) signed;
       try {
-        final expires = DateTime.now().add(const Duration(seconds: 160));
+        var expires = DateTime.now().add(const Duration(seconds: 160));
         Future<WaNode> next({bool allowRestart = false}) async {
-          final node = await _readPairingNode(incoming, expires);
+          final expiration = qrExpiration;
+          final read = _readPairingNode(
+            incoming,
+            expires,
+            awaitingQrScan: expiration != null,
+          );
+          final WaNode node;
+          try {
+            node = expiration == null
+                ? await read
+                : await Future.any([read, expiration.future]);
+          } on IncompleteFrameException catch (error) {
+            if (expiration == null || _closed) rethrow;
+            trace?.call(
+              'Vinculación: conexión QR interrumpida '
+              '(${error.receivedBytes}/${error.expectedBytes} bytes, '
+              'cierre ${error.closeCode ?? 'sin código'}).',
+            );
+            throw const WhatsAppQrExpired();
+          }
+          if (_isServerPing(node)) {
+            await session.send(_reply(node).encode());
+          }
           if (allowRestart && _requiresReconnect(node)) return node;
           if (node.tag == 'failure' || node.tag == 'stream:error') {
             final code = _pairingStatus(
@@ -91,15 +125,24 @@ final class WhatsAppPairing {
         List<int> advSecret = registration.advSecret;
         _PhoneLink? code;
         if (phone == null) {
-          final refs = [
-            for (final node in first.child('pair-device')!.children)
-              if (node.tag == 'ref' && node.data?.isNotEmpty == true)
-                utf8.decode(node.data!),
-          ];
+          final refs = first
+              .child('pair-device')!
+              .children
+              .where(
+                (node) => node.tag == 'ref' && node.data?.isNotEmpty == true,
+              )
+              .take(6)
+              .map((node) => utf8.decode(node.data!))
+              .toList();
           if (refs.isEmpty) {
             throw const FormatException('WhatsApp no devolvió un código QR.');
           }
+          final firstLifetime = Duration(seconds: refs.length == 6 ? 60 : 20);
+          expires = DateTime.now().add(
+            firstLifetime + Duration(seconds: 20 * (refs.length - 1)),
+          );
           var index = 0;
+          final expiration = qrExpiration = Completer<WaNode>();
           void showQr() {
             if (_closed) return;
             onChallenge(
@@ -107,17 +150,22 @@ final class WhatsAppPairing {
               '${base64.encode(noisePublic)},${base64.encode(identityPublic)},'
               '${base64.encode(advSecret)},9',
             );
+            final lifetime = index == 0
+                ? firstLifetime
+                : const Duration(seconds: 20);
             trace?.call(
-              'Vinculación: QR disponible (${index + 1}/${refs.length}).',
+              'Vinculación: QR disponible (${index + 1}/${refs.length}). '
+              'Cambio previsto en ${lifetime.inSeconds} s.',
             );
-            final first = index == 0;
             index++;
-            if (index < refs.length) {
-              nextQr = Timer(
-                Duration(seconds: first && refs.length == 6 ? 60 : 20),
-                showQr,
-              );
-            }
+            nextQr = Timer(lifetime, () {
+              if (_closed) return;
+              if (index < refs.length) {
+                showQr();
+              } else {
+                expiration.completeError(const WhatsAppQrExpired());
+              }
+            });
           }
 
           showQr();
@@ -203,6 +251,11 @@ final class WhatsAppPairing {
             await session.send(finished.reply.encode());
             step('esperar identidad firmada por WhatsApp');
           } else if (node.tag == 'iq' && node.child('pair-success') != null) {
+            nextQr?.cancel();
+            if (qrExpiration != null) {
+              expires = DateTime.now().add(const Duration(seconds: 20));
+            }
+            qrExpiration = null;
             _requireServer(node);
             step('validar identidad firmada y confirmar dispositivo');
             signed = await _signPairing(
@@ -214,7 +267,6 @@ final class WhatsAppPairing {
             );
             await session.send(_reply(node, children: [signed.ack]).encode());
             trace?.call('Vinculación: confirmación del dispositivo enviada.');
-            nextQr?.cancel();
             step('esperar confirmación de inicio de sesión');
             while (true) {
               final reply = await next(allowRestart: true);
@@ -232,6 +284,11 @@ final class WhatsAppPairing {
             break;
           }
         }
+      } on WhatsAppQrExpired {
+        nextQr?.cancel();
+        if (!_closed) onQrExpired?.call();
+        await session.close();
+        rethrow;
       } finally {
         nextQr?.cancel();
         await incoming.cancel();
@@ -255,6 +312,9 @@ final class WhatsAppPairing {
         final deadline = DateTime.now().add(const Duration(seconds: 20));
         while (true) {
           final node = await _readPairingNode(login, deadline);
+          if (_isServerPing(node)) {
+            await restored.send(_reply(node).encode());
+          }
           if (node.tag == 'success') break;
           if (node.tag == 'failure' || node.tag == 'stream:error') {
             final code = _pairingStatus(
@@ -273,6 +333,8 @@ final class WhatsAppPairing {
       }
       trace?.call('Vinculación: inicio de sesión confirmado por WhatsApp.');
       return (address: signed.address, credentials: signed.credentials);
+    } on WhatsAppQrExpired {
+      rethrow;
     } catch (error) {
       if (!_closed)
         trace?.call('Vinculación: falló al $stage (${error.runtimeType}).');
@@ -297,13 +359,20 @@ bool _requiresReconnect(WaNode node) =>
 
 Future<WaNode> _readPairingNode(
   StreamIterator<Uint8List> incoming,
-  DateTime deadline,
-) async {
+  DateTime deadline, {
+  bool awaitingQrScan = false,
+}) async {
   final remaining = deadline.difference(DateTime.now());
-  if (remaining <= Duration.zero) {
+  Never expire() {
+    if (awaitingQrScan) throw const WhatsAppQrExpired();
     throw TimeoutException('Venció el intento de vinculación.');
   }
-  if (!await incoming.moveNext().timeout(remaining)) {
+
+  if (remaining <= Duration.zero) {
+    expire();
+  }
+  if (!await incoming.moveNext().timeout(remaining, onTimeout: expire)) {
+    if (awaitingQrScan) throw const WhatsAppQrExpired();
     throw const FormatException(
       'WhatsApp cerró la conexión antes de confirmarla.',
     );
@@ -319,6 +388,14 @@ String _pairingStatus(String? code) =>
 const _server = 's.whatsapp.net';
 const _codeRequestId = 'arcade-code-1';
 
+bool _isServerPing(WaNode node) =>
+    node.tag == 'iq' &&
+    node.attributes['from'] == _server &&
+    node.attributes['type'] == 'get' &&
+    (node.attributes['xmlns'] == 'w:p' ||
+        node.attributes['xmlns'] == 'urn:xmpp:ping' ||
+        node.child('ping') != null);
+
 void _requireServer(WaNode node) {
   if (node.attributes['from'] != _server || node.attributes['id'] == null) {
     throw const FormatException('Respuesta de vinculación inválida.');
@@ -330,7 +407,7 @@ WaNode _reply(WaNode request, {List<WaNode> children = const []}) => WaNode(
   attributes: {
     'to': _server,
     'type': 'result',
-    'id': request.attributes['id']!,
+    if (request.attributes['id'] case final id?) 'id': id,
   },
   children: children,
 );

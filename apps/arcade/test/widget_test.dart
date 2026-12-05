@@ -438,6 +438,7 @@ void main() {
         'link-by-phone.svg',
         'enter-link-code.svg',
       ];
+      final pairingTrace = <String>[];
       final artwork = await tester.runAsync(() async => {
         for (final asset in assets)
           'assets/whatsapp/$asset': await rootBundle.loadString(
@@ -462,12 +463,16 @@ void main() {
         DefaultAssetBundle(
           bundle: _GuideTestAssetBundle(artwork!),
           child: MaterialApp(
-            home: WhatsAppPairingDialog(workspace: _PairingWorkspace()),
+            home: WhatsAppPairingDialog(
+              workspace: _PairingWorkspace(),
+              trace: pairingTrace.add,
+            ),
           ),
         ),
       );
       await tester.pumpAndSettle();
       expect(find.text('Tu número de WhatsApp'), findsOneWidget);
+      expect(pairingTrace, isEmpty);
       await tester.tap(find.text('Instrucciones'));
       await tester.pumpAndSettle();
       expectStep(0);
@@ -484,7 +489,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('2 / 3'), findsOneWidget);
       await tester.tap(find.text('QR'));
+      expect(pairingTrace, contains('Vinculación por QR iniciada.'));
       await tester.pumpAndSettle();
+      expect(find.text('Generar QR'), findsNothing);
       await tester.tap(find.text('Instrucciones'));
       await tester.pumpAndSettle();
       expectStep(0);
