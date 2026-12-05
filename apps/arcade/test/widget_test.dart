@@ -2215,16 +2215,30 @@ void main() {
       await tester.ensureVisible(field);
       await tester.enterText(field, value);
     }
-    final issue = find.widgetWithText(FilledButton, 'Emitir factura');
+    final issue = find.widgetWithText(FilledButton, 'Previsualizar');
     await tester.pumpAndSettle();
     await tester.ensureVisible(issue);
     expect(tester.widget<FilledButton>(issue).onPressed, isNotNull);
     await tester.tap(issue);
     await tester.pumpAndSettle();
-    final confirm = find.widgetWithText(
-      FilledButton,
-      'Confirmar y solicitar CAE',
+    final confirmationDialog = find.byType(AlertDialog);
+    for (final text in [
+      'Factura C',
+      'Receptor de prueba',
+      'Servicio de prueba',
+      'Total',
+    ]) {
+      expect(
+        find.descendant(of: confirmationDialog, matching: find.text(text)),
+        findsOneWidget,
+      );
+    }
+    expect(
+      find.descendant(of: confirmationDialog, matching: find.byType(Table)),
+      findsOneWidget,
     );
+    expect(find.textContaining('Punto de venta ARCAde ·'), findsNothing);
+    final confirm = find.widgetWithText(FilledButton, 'Confirmar');
     await tester.tap(confirm);
     await tester.pumpAndSettle();
     final emailDialog = find.byType(AlertDialog);
@@ -2417,7 +2431,7 @@ void main() {
       find.widgetWithText(TextFormField, 'Precio unitario (ARS)'),
       '4,00',
     );
-    final creditButton = find.text('Emitir Nota de crédito C');
+    final creditButton = find.text('Previsualizar');
     await tester.ensureVisible(creditButton);
     await tester.tap(creditButton);
     await tester.pumpAndSettle();
@@ -2425,7 +2439,7 @@ void main() {
     expect(find.text('IVA del receptor'), findsNothing);
     expect(find.text('Condición de venta'), findsNothing);
     final source = workspace.lastIssueDetails!;
-    await tester.tap(find.text('Confirmar y solicitar CAE'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Confirmar'));
     await tester.pumpAndSettle();
     expect(
       find.text('Nota de crédito C de prueba autorizada.'),

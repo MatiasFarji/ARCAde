@@ -617,18 +617,9 @@ class _DraftEditorState extends State<DraftEditor> {
                                     _issuing
                                         ? 'Procesando…'
                                         : widget.issue != null
-                                        ? (_credit
-                                              ? switch (_associatedType) {
-                                                  1 =>
-                                                    'Emitir Nota de crédito A',
-                                                  6 =>
-                                                    'Emitir Nota de crédito B',
-                                                  _ =>
-                                                    'Emitir Nota de crédito C',
-                                                }
-                                              : widget.rehearsal
+                                        ? (widget.rehearsal
                                               ? 'Revisar emisión'
-                                              : 'Emitir factura')
+                                              : 'Previsualizar')
                                         : widget.original == null
                                         ? 'Agregar borrador'
                                         : 'Guardar cambios',

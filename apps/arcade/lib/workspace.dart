@@ -251,3 +251,16 @@ String invoiceIssueLabel(int documentType) => switch (documentType) {
   13 => 'Nota de crédito C',
   _ => 'Factura C',
 };
+
+BigInt invoiceFiscalLinePrice(
+  BigInt cents,
+  InvoiceVatRate? rate,
+  int? documentType, {
+  required bool inclusive,
+}) {
+  if (rate == null || !const {1, 3, 6, 8}.contains(documentType)) return cents;
+  final split = rate.split(cents, inclusive: inclusive);
+  return documentType == 1 || documentType == 3
+      ? split.net
+      : split.net + split.tax;
+}

@@ -189,7 +189,6 @@ class InvoiceCDialog extends StatefulWidget {
   const InvoiceCDialog({
     super.key,
     required this.draft,
-    required this.point,
     required this.vat,
     required this.receiverDetails,
     this.billingDates,
@@ -202,7 +201,6 @@ class InvoiceCDialog extends StatefulWidget {
   });
 
   final InvoiceDraft draft;
-  final int point;
   final bool requiresVat;
   final bool guided;
   final bool rehearsal;
@@ -243,6 +241,15 @@ class _InvoiceCDialogState extends State<InvoiceCDialog> {
         : _vat == null
         ? null
         : regularInvoiceClass(_vat!);
+    final associated = widget.draft.creditNoteFor;
+    final documentType = associated != null
+        ? creditNoteTypes[associated.documentType] ?? 13
+        : switch (letter) {
+            'A' => 1,
+            'B' => 6,
+            'C' => 11,
+            _ => null,
+          };
     final fiscalTotal = _rate
         ?.amounts(widget.draft, inclusive: widget.priceIncludesVat)
         .total;
@@ -257,19 +264,12 @@ class _InvoiceCDialogState extends State<InvoiceCDialog> {
             ? 'Revisar comprobante de práctica'
             : widget.demo
             ? 'Emitir comprobante de demostración'
-            : widget.draft.creditNoteFor == null
-            ? switch (letter) {
-                'A' => 'Emitir Factura A en producción',
-                'B' => 'Emitir Factura B en producción',
-                'C' => 'Emitir Factura C en producción',
-                _ => 'Confirmar factura en producción',
-              }
-            : switch (widget.draft.creditNoteFor!.documentType) {
-                1 => 'Emitir Nota de crédito A en producción',
-                6 => 'Emitir Nota de crédito B en producción',
-                _ => 'Emitir Nota de crédito C en producción',
-              },
+            : documentType == null
+            ? 'Factura'
+            : invoiceIssueLabel(documentType),
+        textAlign: TextAlign.center,
       ),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       scrollable: true,
       content: SizedBox(
         width: 520,
@@ -282,14 +282,12 @@ class _InvoiceCDialogState extends State<InvoiceCDialog> {
                 'Elegí Servicios para ver las fechas y los períodos de facturación.',
               ),
 
-            CopyableText(
-              child: Text('${widget.draft.client.name} · ${total.display}'),
-            ),
-            const SizedBox(height: 12),
-            CopyableText(
-              child: UiText(
-                'Punto de venta ARCAde · ${widget.point.toString().padLeft(5, '0')}',
-              ),
+            InvoicePreview(
+              draft: widget.draft,
+              documentType: documentType,
+              vatRate: _rate,
+              priceIncludesVat: widget.priceIncludesVat,
+              total: total,
             ),
             if (widget.draft.creditNoteFor case final invoice?)
               CopyableText(
@@ -407,7 +405,116 @@ class _InvoiceCDialogState extends State<InvoiceCDialog> {
                 ? 'Terminar práctica'
                 : widget.demo
                 ? 'Simular emisión'
-                : 'Confirmar y solicitar CAE',
+                : 'Confirmar',
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class InvoicePreview extends StatelessWidget {
+  const InvoicePreview({
+    super.key,
+    required this.draft,
+    required this.documentType,
+    required this.vatRate,
+    required this.priceIncludesVat,
+    required this.total,
+  });
+
+  final InvoiceDraft draft;
+  final int? documentType;
+  final InvoiceVatRate? vatRate;
+  final bool priceIncludesVat;
+  final Money total;
+
+  String _linePrice(Money amount) => Money.fromCents(
+    invoiceFiscalLinePrice(
+      amount.cents,
+      vatRate,
+      documentType,
+      inclusive: priceIncludesVat,
+    ),
+  ).display;
+
+  String _quantity(Quantity quantity) {
+    final digits = quantity.thousandths.toString().padLeft(4, '0');
+    final whole = digits.substring(0, digits.length - 3);
+    final decimal = digits
+        .substring(digits.length - 3)
+        .replaceFirst(RegExp(r'0+$'), '');
+    return decimal.isEmpty ? whole : '$whole,$decimal';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    Widget cell(String value, {bool numeric = false, bool heading = false}) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+        child: Text(
+          heading ? uiWords(context, value) : value,
+          textAlign: numeric ? TextAlign.right : TextAlign.left,
+          style: heading
+              ? theme.textTheme.labelMedium
+              : theme.textTheme.bodySmall,
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 12,
+      children: [
+        CopyableText(
+          child: Text(draft.client.name, style: theme.textTheme.titleSmall),
+        ),
+        Table(
+          border: TableBorder(
+            horizontalInside: BorderSide(
+              color: theme.colorScheme.outlineVariant,
+            ),
+          ),
+          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+          columnWidths: const {
+            0: FlexColumnWidth(1),
+            1: FlexColumnWidth(2.2),
+            2: FlexColumnWidth(1.3),
+            3: FlexColumnWidth(1.3),
+          },
+          children: [
+            TableRow(
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHigh,
+              ),
+              children: [
+                cell('Cantidad', numeric: true, heading: true),
+                cell('Descripción', heading: true),
+                cell('Precio unitario', numeric: true, heading: true),
+                cell('Subtotal', numeric: true, heading: true),
+              ],
+            ),
+            for (final item in draft.items)
+              TableRow(
+                children: [
+                  cell(_quantity(item.quantity), numeric: true),
+                  cell(item.description),
+                  cell(_linePrice(item.unitPrice), numeric: true),
+                  cell(_linePrice(item.subtotal), numeric: true),
+                ],
+              ),
+          ],
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: Wrap(
+            spacing: 12,
+            children: [
+              UiText('Total', style: theme.textTheme.titleMedium),
+              Text(total.display, style: theme.textTheme.titleMedium),
+            ],
           ),
         ),
       ],

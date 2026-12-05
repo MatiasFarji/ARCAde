@@ -3357,20 +3357,20 @@ final class GoogleWorkspace
             item.description,
             _units(item.quantity.thousandths, 3),
             _units(
-              _fiscalLinePrice(
+              invoiceFiscalLinePrice(
                 item.unitPrice.cents,
                 rate,
                 documentType,
-                inclusive,
+                inclusive: inclusive,
               ),
               2,
             ),
             _units(
-              _fiscalLinePrice(
+              invoiceFiscalLinePrice(
                 item.subtotal.cents,
                 rate,
                 documentType,
-                inclusive,
+                inclusive: inclusive,
               ),
               2,
             ),
@@ -3547,20 +3547,6 @@ final class GoogleWorkspace
       _issuingInvoice = false;
       await lock?.close();
     }
-  }
-
-  static BigInt _fiscalLinePrice(
-    BigInt cents,
-    InvoiceVatRate? rate,
-    int documentType,
-    bool inclusive,
-  ) {
-    if (rate == null || !const {1, 3, 6, 8}.contains(documentType))
-      return cents;
-    final split = rate.split(cents, inclusive: inclusive);
-    return invoiceClassForDocument(documentType) == 'A'
-        ? split.net
-        : split.net + split.tax;
   }
 
   Future<BigInt> _remainingCredit(

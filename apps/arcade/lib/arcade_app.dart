@@ -1928,15 +1928,12 @@ class _WorkspaceState extends State<_Workspace> {
       await _syncJob;
       if (!mounted) return null;
       if (prepared != null) {
-        final point = draft.creditNoteFor == null
-            ? await workspace.arcadeBillingPoint()
-            : null;
+        if (draft.creditNoteFor == null) await workspace.arcadeBillingPoint();
         if (!mounted) return null;
         final confirmed = await _confirmInvoice(
           draft,
           prepared,
           rehearsal: rehearsal,
-          point: point,
         );
         if (!mounted || !confirmed || rehearsal) return null;
         return await workspace.issueInvoiceC(
@@ -1945,7 +1942,7 @@ class _WorkspaceState extends State<_Workspace> {
           monthOffset: monthOffset,
         );
       }
-      final point = await workspace.arcadeBillingPoint();
+      await workspace.arcadeBillingPoint();
       final receiverDetails = await workspace.invoiceReceiverDetails(
         draft.client,
       );
@@ -1969,7 +1966,6 @@ class _WorkspaceState extends State<_Workspace> {
           guided: guided,
           rehearsal: rehearsal,
           demo: widget.demoMode,
-          point: point,
           vat: vat,
           requiresVat: requiresVat,
           priceIncludesVat: associated == null
@@ -2039,20 +2035,20 @@ class _WorkspaceState extends State<_Workspace> {
     InvoiceDraft draft,
     InvoiceCDetails details, {
     required bool rehearsal,
-    int? point,
   }) async {
     final associated = draft.creditNoteFor;
     final rate = details.vatRate;
+    final inclusive = associated == null
+        ? _priceIncludesVat
+        : associated.documentType == 6;
+    final documentType = creditNoteTypes[associated?.documentType] ??
+        (rate == null
+            ? 11
+            : regularInvoiceClass(details.vatId) == 'A'
+            ? 1
+            : 6);
     final total =
-        rate
-            ?.amounts(
-              draft,
-              inclusive: associated == null
-                  ? _priceIncludesVat
-                  : associated.documentType == 6,
-            )
-            .total ??
-        draft.subtotal;
+        rate?.amounts(draft, inclusive: inclusive).total ?? draft.subtotal;
     if (draft.client.taxId?.trim().isNotEmpty != true &&
         consumerFinalRequiresIdentification(total)) {
       _notice(finalConsumerIdentificationMessage);
@@ -2062,38 +2058,25 @@ class _WorkspaceState extends State<_Workspace> {
         ? 'Revisar comprobante de práctica'
         : widget.demoMode
         ? 'Emitir comprobante de demostración'
-        : switch (associated?.documentType) {
-            1 => 'Emitir Nota de crédito A en producción',
-            6 => 'Emitir Nota de crédito B en producción',
-            11 => 'Emitir Nota de crédito C en producción',
-            _ when rate == null => 'Emitir Factura C en producción',
-            _ when regularInvoiceClass(details.vatId) == 'A' =>
-              'Emitir Factura A en producción',
-            _ => 'Emitir Factura B en producción',
-          };
+        : invoiceIssueLabel(documentType);
     return await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: UiText(title),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 8,
-              children: [
-                CopyableText(
-                  child: Text(
-                    associated == null
-                        ? '${draft.client.name} · ${total.display}'
-                        : total.display,
-                  ),
-                ),
-                if (point != null)
-                  CopyableText(
-                    child: UiText(
-                      'Punto de venta ARCAde · ${point.toString().padLeft(5, '0')}',
-                    ),
-                  ),
-              ],
+            title: UiText(title, textAlign: TextAlign.center),
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 24,
+            ),
+            scrollable: true,
+            content: SizedBox(
+              width: 520,
+              child: InvoicePreview(
+                draft: draft,
+                documentType: documentType,
+                vatRate: rate,
+                priceIncludesVat: inclusive,
+                total: total,
+              ),
             ),
             actions: [
               TextButton(
@@ -2107,7 +2090,7 @@ class _WorkspaceState extends State<_Workspace> {
                       ? 'Terminar práctica'
                       : widget.demoMode
                       ? 'Simular emisión'
-                      : 'Confirmar y solicitar CAE',
+                      : 'Confirmar',
                 ),
               ),
             ],
